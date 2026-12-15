@@ -48,7 +48,9 @@ TOKEN_PLAN_USAGE_API = "zeldaHttp.apikeyMgr./tokenplan/personal/api/v2/usage"
 CODING_PLAN_USAGE_API = "zeldaEasy.broadscope-bailian.codingPlan.queryCodingPlanInstanceInfoV2"
 LOGIN_INFO_API = "zeldaEasy.cornerstone-portal.cs-console.loginInfo"
 
-WINDOW_FIELD_RE = re.compile(r"^per(\d+)(Hour|Day|Week|Month)(Percentage|ResetTime)$")
+WINDOW_FIELD_RE = re.compile(
+    r"^per(\d+)(Hour|Day|Week|Month)(Percentage|ResetTime|UsedCredits|TotalCredits)$"
+)
 UNIT_SECONDS = {
     "Hour": 3600,
     "Day": 86400,
@@ -387,7 +389,7 @@ def _unwrap_console_response(resp: dict[str, Any]) -> dict[str, Any]:
 
 
 def parse_token_plan_windows(payload: dict[str, Any]) -> list[QuotaWindow]:
-    """Parse `per<N><Unit>Percentage` and `per<N><Unit>ResetTime` fields from Alibaba Token Plan API."""
+    """Parse `per<N><Unit>Percentage`, `*UsedCredits`, `*TotalCredits`, and `*ResetTime` fields."""
     grouped: dict[str, dict[str, Any]] = {}
     for field, val in payload.items():
         match = WINDOW_FIELD_RE.match(field)
@@ -401,7 +403,11 @@ def parse_token_plan_windows(payload: dict[str, Any]) -> list[QuotaWindow]:
     ordered = sorted(grouped.items(), key=lambda kv: kv[1]["count"] * UNIT_SECONDS.get(kv[1]["unit"], 1))
     windows: list[QuotaWindow] = []
     for key, info in ordered:
+        used_credits = info.get("UsedCredits")
+        total_credits = info.get("TotalCredits")
         raw_pct = info.get("Percentage")
+        if raw_pct is None and used_credits is not None and total_credits and total_credits > 0:
+            raw_pct = used_credits / total_credits
         if raw_pct is None:
             continue
         # bailian-cli stores percentage as ratio [0, 1] (or >1 if already percent).
@@ -410,13 +416,16 @@ def parse_token_plan_windows(payload: dict[str, Any]) -> list[QuotaWindow]:
         count = info["count"]
         unit = info["unit"]
         label = "Monthly Quota" if (count == 1 and unit == "Month") else f"{count}-{unit} Quota"
+        has_credits = used_credits is not None and total_credits is not None and total_credits > 0
         windows.append(
             QuotaWindow(
                 id=f"alibaba-{key}",
                 label=label,
                 used_percent=used_pct,
                 remaining_percent=rem_pct,
-                unit="%",
+                used_amount=round(used_credits, 2) if has_credits else None,
+                total_amount=round(total_credits, 2) if has_credits else None,
+                unit="credits" if has_credits else "%",
                 resets_at=parse_timestamp_utc(info.get("ResetTime")),
                 window_seconds=count * UNIT_SECONDS.get(unit, 3600),
             )
