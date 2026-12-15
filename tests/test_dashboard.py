@@ -380,6 +380,7 @@ renderSummary([
   {{ id: "alibaba", name: "Alibaba Model Studio", status: "ok", windows: [{{ used_percent: 100.0, resets_at: "2027-01-11T16:00:00Z" }}] }},
   {{ id: "tencent", name: "Tencent TokenHub", status: "ok", windows: [{{ used_percent: 60.21, resets_at: "2027-01-03T05:56:46Z" }}] }},
   {{ id: "google", name: "Google", status: "ok", windows: [{{ used_percent: 36.7 }}, {{ used_percent: 47.23 }}] }},
+  {{ id: "anthropic", name: "Anthropic (Claude)", status: "ok", windows: [{{ used_percent: 0.0 }}] }},
   {{ id: "partial_no_win", name: "Partial", status: "partial", windows: [] }},
   {{ id: "auth_err", name: "Auth", status: "needs_auth", windows: [] }},
   {{ id: "broken", name: "Broken", status: "error", windows: [] }},
@@ -388,6 +389,10 @@ process.stdout.write(JSON.stringify({{
   html: capturedHtml,
   errDot: summaryDotColor({{ status: "error" }}, 0),
   unavailDot: summaryDotColor({{ status: "unavailable" }}, 0),
+  under33: barColor(67.1),
+  at33: barColor(67.0),
+  under66: barColor(34.1),
+  above66: barColor(33.9),
 }}));
 """
         proc = subprocess.run([node, "-e", js_harness], capture_output=True, text=True, check=True)
@@ -401,7 +406,8 @@ process.stdout.write(JSON.stringify({{
             [
                 ("var(--danger)", "Alibaba Model Studio"),
                 ("var(--warn)", "Tencent TokenHub"),
-                ("var(--ok)", "Google"),
+                ("var(--warn)", "Google"),
+                ("var(--ok)", "Anthropic (Claude)"),
                 ("var(--info)", "Partial"),
                 ("var(--warn)", "Auth"),
                 ("var(--danger)", "Broken"),
@@ -409,6 +415,10 @@ process.stdout.write(JSON.stringify({{
         )
         self.assertEqual(result["errDot"], "var(--danger)")
         self.assertEqual(result["unavailDot"], "var(--danger)")
+        self.assertEqual(result["under33"], "var(--danger)")
+        self.assertEqual(result["at33"], "var(--warn)")
+        self.assertEqual(result["under66"], "var(--warn)")
+        self.assertEqual(result["above66"], "var(--ok)")
 
     def test_provider_reorder_helpers(self) -> None:
         node = shutil.which("node")
