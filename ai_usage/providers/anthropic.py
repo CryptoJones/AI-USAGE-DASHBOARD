@@ -220,9 +220,9 @@ def parse_anthropic_oauth_usage(
     windows.extend(_extract_scoped_weekly(data))
 
     spend_win, spend_detail = _extract_extra_usage(data)
-    if not windows and spend_win is not None:
+    if spend_win is not None:
         windows.append(spend_win)
-    elif spend_detail is not None:
+    if spend_detail is not None:
         details.append(spend_detail)
 
     return ProviderStatus(

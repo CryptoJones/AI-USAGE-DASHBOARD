@@ -104,12 +104,24 @@ class GrokTests(unittest.TestCase):
                 "prepaidBalance": {"val": 0},
             }
         }
-        status = parse_grok_billing(payload, account_label="user@example.com")
+        fallback = {
+            "config": {
+                "monthlyLimit": {"val": 0},
+                "used": {"val": 2},
+                "onDemandCap": {"val": 0},
+                "billingPeriodEnd": "2027-01-01T00:00:00+00:00",
+            }
+        }
+        status = parse_grok_billing(payload, fallback, account_label="user@example.com")
         self.assertEqual(status.status, "ok")
-        self.assertEqual(len(status.windows), 1)
+        self.assertEqual(len(status.windows), 2)
         self.assertEqual(status.windows[0].used_percent, 38.0)
         self.assertEqual(status.windows[0].remaining_percent, 62.0)
         self.assertEqual(status.windows[0].resets_at, "2026-12-17T19:33:00Z")
+        self.assertEqual(status.windows[1].label, "Monthly Billing Cycle")
+        self.assertEqual(status.windows[1].used_amount, 2.0)
+        self.assertEqual(status.windows[1].resets_at, "2027-01-01T00:00:00Z")
+        self.assertEqual(status.windows[1].note, "Uncapped")
         self.assertIn("GrokBuild: 33.0%", status.details[0].value)
 
     def test_select_grok_session_skips_cursor(self) -> None:
@@ -251,9 +263,15 @@ class AnthropicTests(unittest.TestCase):
         status = parse_anthropic_oauth_usage(payload, plan_label="Claude Max (20x)")
         self.assertEqual(status.status, "ok")
         self.assertEqual(status.plan, "Claude Max (20x)")
-        self.assertEqual([w.label for w in status.windows], ["5-Hour Session", "Weekly Limit", "Weekly (Sonnet)"])
+        self.assertEqual(
+            [w.label for w in status.windows],
+            ["5-Hour Session", "Weekly Limit", "Weekly (Sonnet)", "Monthly Spend Limit"],
+        )
         self.assertEqual(status.windows[0].used_percent, 22.5)
         self.assertEqual(status.windows[1].remaining_percent, 59.0)
+        self.assertEqual(status.windows[3].used_percent, 25.0)
+        self.assertEqual(status.windows[3].used_amount, 12.50)
+        self.assertEqual(status.windows[3].total_amount, 50.00)
         self.assertEqual(status.details[0].label, "Extra Usage")
         self.assertIn("12.50 / 50.00 USD", status.details[0].value)
 
