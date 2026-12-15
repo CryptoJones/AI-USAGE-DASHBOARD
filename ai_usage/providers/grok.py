@@ -119,12 +119,24 @@ def parse_grok_billing(
             )
         )
 
-    # Monthly budget if reported in credits or fallback payload
-    for source in (cfg, (fallback_data or {}).get("config") if isinstance((fallback_data or {}).get("config"), dict) else (fallback_data or {})):
+    # Monthly budget / billing cycle if reported in credits or default /billing payload
+    fb_cfg = (
+        (fallback_data or {}).get("config")
+        if isinstance((fallback_data or {}).get("config"), dict)
+        else (fallback_data or {})
+    )
+    monthly_added = False
+    for source in (cfg, fb_cfg):
         if not isinstance(source, dict):
             continue
         limit_val = _parse_money(source.get("monthlyLimit"))
         used_val = _parse_money(source.get("used"))
+        period_end_str = source.get("billingPeriodEnd") or (
+            source.get("currentPeriod", {}).get("end")
+            if isinstance(source.get("currentPeriod"), dict)
+            else None
+        )
+        m_reset = parse_timestamp_utc(period_end_str)
         if limit_val and limit_val > 0 and used_val is not None:
             m_pct = clamp_percent((used_val / limit_val) * 100.0)
             windows.append(
@@ -136,11 +148,32 @@ def parse_grok_billing(
                     used_amount=round(used_val, 2),
                     total_amount=round(limit_val, 2),
                     unit="USD",
-                    resets_at=parse_timestamp_utc(source.get("billingPeriodEnd")),
+                    resets_at=m_reset,
                     window_seconds=MONTHLY_SECONDS,
                 )
             )
+            monthly_added = True
             break
+
+    if not monthly_added and isinstance(fb_cfg, dict):
+        fb_reset = parse_timestamp_utc(fb_cfg.get("billingPeriodEnd"))
+        fb_used = _parse_money(fb_cfg.get("used"))
+        fb_cap = _parse_money(fb_cfg.get("onDemandCap"))
+        if fb_reset is not None and (fb_used is not None or fb_cap is not None):
+            windows.append(
+                QuotaWindow(
+                    id="grok-monthly-cycle",
+                    label="Monthly Billing Cycle",
+                    used_percent=None,
+                    remaining_percent=None,
+                    used_amount=round(fb_used, 2) if fb_used is not None else None,
+                    total_amount=round(fb_cap, 2) if fb_cap and fb_cap > 0 else None,
+                    unit="USD",
+                    resets_at=fb_reset,
+                    window_seconds=MONTHLY_SECONDS,
+                    note="Uncapped" if not (fb_cap and fb_cap > 0) else None,
+                )
+            )
 
     product_usage = cfg.get("productUsage")
     if isinstance(product_usage, list):
@@ -255,9 +288,11 @@ def fetch_grok_usage() -> ProviderStatus:
             error=f"Grok billing failed (HTTP {status_code})",
         )
 
-    parsed = parse_grok_billing(credits_data, account_label=account_label, updated_at=updated_at)
-    if not parsed.windows:
-        fb_code, fb_data = http_json(f"{base}/billing", headers=headers, timeout=10.0)
-        if fb_code == 200:
-            parsed = parse_grok_billing(credits_data, fb_data, account_label=account_label, updated_at=updated_at)
-    return parsed
+    fb_code, fb_data = http_json(f"{base}/billing", headers=headers, timeout=10.0)
+    fallback_payload = fb_data if fb_code == 200 else None
+    return parse_grok_billing(
+        credits_data,
+        fallback_payload,
+        account_label=account_label,
+        updated_at=updated_at,
+    )

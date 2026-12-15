@@ -71,10 +71,17 @@ def render_table(payload: dict[str, Any]) -> str:
         for w in p.get("windows", []):
             used = w.get("used_percent")
             rem = w.get("remaining_percent")
-            pct_str = f"{used:5.1f}% used ({rem:5.1f}% left)" if used is not None and rem is not None else "—"
+            if used is not None and rem is not None:
+                pct_str = f"{used:5.1f}% used ({rem:5.1f}% left)"
+            elif w.get("note"):
+                pct_str = str(w["note"])
+            else:
+                pct_str = "—"
             amt = ""
             if w.get("used_amount") is not None and w.get("total_amount") is not None:
                 amt = f"  [{w['used_amount']:g}/{w['total_amount']:g} {w.get('unit', '')}]"
+            elif w.get("used_amount") is not None:
+                amt = f"  [{w['used_amount']:g} {w.get('unit', '')} spent]".replace("  [", " [")
             reset_str = ""
             if w.get("resets_at"):
                 reset_str = f"  resets in {_c('1', format_countdown(w['resets_at']))} ({_fmt_local(w['resets_at'])})"
