@@ -190,12 +190,18 @@ class AlibabaTests(unittest.TestCase):
                 "per5HourPercentage": 0.25,
                 "per5HourResetTime": 1797360000000,
                 "per1MonthPercentage": 0.40,
+                "per1MonthUsedCredits": 80000.0,
+                "per1MonthTotalCredits": 200000.0,
                 "per1MonthResetTime": 1798761600000,
             }
         )
         self.assertEqual([w.label for w in tp], ["5-Hour Quota", "Monthly Quota"])
         self.assertEqual(tp[0].used_percent, 25.0)
+        self.assertIsNone(tp[0].total_amount)
         self.assertEqual(tp[1].used_percent, 40.0)
+        self.assertEqual(tp[1].used_amount, 80000.0)
+        self.assertEqual(tp[1].total_amount, 200000.0)
+        self.assertEqual(tp[1].unit, "credits")
 
         cp, inst = parse_coding_plan_windows(
             {
