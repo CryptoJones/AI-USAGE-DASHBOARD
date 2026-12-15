@@ -348,29 +348,33 @@ class ServerAndCodexBarTests(unittest.TestCase):
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5) as r:
                 html_body = r.read().decode()
                 self.assertIn("summaryDotColor", html_body)
+                self.assertIn("reorderProviderIds", html_body)
         finally:
             srv.shutdown()
             srv.server_close()
+
+    def _extract_dashboard_js_helpers(self) -> str:
+        with open(
+            os.path.join(os.path.dirname(__file__), "..", "static", "index.html"),
+            encoding="utf-8",
+        ) as f:
+            html_body = f.read()
+        match = re.search(r"<script>([\s\S]*?)</script>", html_body)
+        self.assertIsNotNone(match)
+        script = match.group(1)
+        return script[script.index("const ORDER_STORAGE_KEY") : script.index("function renderWindow")]
 
     def test_summary_traffic_light_colors(self) -> None:
         node = shutil.which("node")
         if not node:
             self.skipTest("node runtime not installed")
 
-        with open(
-            os.path.join(os.path.dirname(__file__), "..", "static", "index.html"),
-            encoding="utf-8",
-        ) as f:
-            html_body = f.read()
-
-        match = re.search(r"<script>([\s\S]*?)</script>", html_body)
-        self.assertIsNotNone(match)
-        script = match.group(1)
-        fn_block = script[script.index("const STATUS_COLORS") : script.index("function renderWindow")]
+        fn_block = self._extract_dashboard_js_helpers()
 
         js_harness = f"""
 let capturedHtml = "";
 const document = {{ getElementById: () => ({{ set innerHTML(v) {{ capturedHtml = v; }} }}) }};
+const window = {{ localStorage: {{ getItem: () => null, setItem: () => {{}}, removeItem: () => {{}} }} }};
 {fn_block}
 renderSummary([
   {{ id: "alibaba", name: "Alibaba Model Studio", status: "ok", windows: [{{ used_percent: 100.0, resets_at: "2027-01-11T16:00:00Z" }}] }},
@@ -405,6 +409,63 @@ process.stdout.write(JSON.stringify({{
         )
         self.assertEqual(result["errDot"], "var(--danger)")
         self.assertEqual(result["unavailDot"], "var(--danger)")
+
+    def test_provider_reorder_helpers(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node runtime not installed")
+
+        fn_block = self._extract_dashboard_js_helpers()
+
+        js_harness = f"""
+const store = new Map();
+const document = {{ getElementById: () => ({{ set innerHTML(v) {{}} }}) }};
+const window = {{
+  localStorage: {{
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: (k) => store.delete(k),
+  }},
+}};
+{fn_block}
+const base = [
+  {{ id: "alibaba" }},
+  {{ id: "tencent" }},
+  {{ id: "google" }},
+  {{ id: "grok" }},
+  {{ id: "anthropic" }},
+];
+const movedDown = reorderProviderIds(base.map((p) => p.id), "alibaba", "anthropic");
+const movedUp = reorderProviderIds(movedDown, "anthropic", "tencent");
+const stepped = stepProviderOrder(movedUp, "grok", -1);
+const steppedFirstBoundary = stepProviderOrder(stepped, "anthropic", -1);
+const steppedLastBoundary = stepProviderOrder(stepped, "alibaba", 1);
+saveOrder(stepped);
+const withNewProvider = getOrderedProviders([...base, {{ id: "openai" }}]);
+clearSavedOrder();
+const afterClear = getOrderedProviders(base);
+process.stdout.write(JSON.stringify({{
+  movedDown,
+  movedUp,
+  stepped,
+  steppedFirstBoundary,
+  steppedLastBoundary,
+  withNewProvider: withNewProvider.map((p) => p.id),
+  afterClear: afterClear.map((p) => p.id),
+}}));
+"""
+        proc = subprocess.run([node, "-e", js_harness], capture_output=True, text=True, check=True)
+        result = json.loads(proc.stdout)
+        self.assertEqual(result["movedDown"], ["tencent", "google", "grok", "anthropic", "alibaba"])
+        self.assertEqual(result["movedUp"], ["anthropic", "tencent", "google", "grok", "alibaba"])
+        self.assertEqual(result["stepped"], ["anthropic", "tencent", "grok", "google", "alibaba"])
+        self.assertEqual(result["steppedFirstBoundary"], result["stepped"])
+        self.assertEqual(result["steppedLastBoundary"], result["stepped"])
+        self.assertEqual(
+            result["withNewProvider"],
+            ["anthropic", "tencent", "grok", "google", "alibaba", "openai"],
+        )
+        self.assertEqual(result["afterClear"], ["alibaba", "tencent", "google", "grok", "anthropic"])
 
 
 if __name__ == "__main__":

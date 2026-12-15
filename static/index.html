@@ -97,6 +97,21 @@
     button.danger:hover:not(:disabled) {
       background: #2a1216;
     }
+    button.icon-btn {
+      padding: 2px 7px;
+      font-size: 0.78rem;
+      line-height: 1.25;
+      border-radius: 6px;
+      color: var(--muted);
+      background: var(--surface-2);
+    }
+    button.icon-btn:hover:not(:disabled) {
+      color: var(--text);
+    }
+    button.icon-btn:disabled {
+      opacity: 0.28;
+      cursor: default;
+    }
     .summary-strip {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
@@ -159,6 +174,18 @@
       display: flex;
       flex-direction: column;
       gap: 14px;
+      cursor: pointer;
+      transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
+    }
+    .card.moving-source {
+      border-color: var(--info);
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.35);
+    }
+    .card.moving-target:hover,
+    .card.drag-over {
+      border-color: var(--info);
+      box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.3);
+      transform: translateY(-1px);
     }
     .card.alibaba   { --accent: #f97316; }
     .card.tencent   { --accent: #06b6d4; }
@@ -171,6 +198,16 @@
       align-items: flex-start;
       justify-content: space-between;
       gap: 12px;
+    }
+    .card-head-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .reorder-btns {
+      display: inline-flex;
+      gap: 4px;
     }
     .provider-title {
       margin: 0;
@@ -365,6 +402,7 @@
             <option value="300000">5m</option>
           </select>
         </label>
+        <button id="reset-order-btn" type="button" hidden>Reset Order</button>
         <button id="refresh-btn" class="primary" type="button">Refresh Now</button>
       </div>
     </header>
@@ -393,10 +431,13 @@
   </div>
 
   <script>
+    const ORDER_STORAGE_KEY = "ai-usage-provider-order";
     const state = {
       data: null,
       refreshTimer: null,
       oauthPollTimer: null,
+      movingId: null,
+      draggingId: null,
     };
 
     const STATUS_COLORS = {
@@ -469,6 +510,65 @@
         return barColor(maxUsed);
       }
       return STATUS_COLORS[provider.status] || "var(--muted)";
+    }
+
+    function loadSavedOrder() {
+      try {
+        const raw = window.localStorage.getItem(ORDER_STORAGE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed.map(String) : null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function saveOrder(order) {
+      try {
+        window.localStorage.setItem(ORDER_STORAGE_KEY, JSON.stringify(order));
+      } catch (_) {}
+    }
+
+    function clearSavedOrder() {
+      try {
+        window.localStorage.removeItem(ORDER_STORAGE_KEY);
+      } catch (_) {}
+    }
+
+    function getOrderedProviders(providers, savedOrder = loadSavedOrder()) {
+      if (!Array.isArray(providers) || providers.length === 0) return [];
+      if (!Array.isArray(savedOrder) || savedOrder.length === 0) return [...providers];
+      const byId = new Map(providers.map((p) => [p.id, p]));
+      const ordered = [];
+      const seen = new Set();
+      for (const id of savedOrder) {
+        if (byId.has(id) && !seen.has(id)) {
+          ordered.push(byId.get(id));
+          seen.add(id);
+        }
+      }
+      for (const p of providers) {
+        if (!seen.has(p.id)) ordered.push(p);
+      }
+      return ordered;
+    }
+
+    function reorderProviderIds(currentIds, fromId, toId) {
+      if (!fromId || !toId || fromId === toId) return [...currentIds];
+      const next = [...currentIds];
+      const fromIdx = next.indexOf(fromId);
+      const toIdx = next.indexOf(toId);
+      if (fromIdx === -1 || toIdx === -1) return next;
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      return next;
+    }
+
+    function stepProviderOrder(currentIds, providerId, delta) {
+      const idx = currentIds.indexOf(providerId);
+      const targetIdx = idx + delta;
+      if (idx === -1 || targetIdx < 0 || targetIdx >= currentIds.length) return [...currentIds];
+      return reorderProviderIds(currentIds, providerId, currentIds[targetIdx]);
     }
 
     function cycleTag(seconds) {
@@ -546,9 +646,11 @@
 
     function renderProviders(providers) {
       const grid = document.getElementById("provider-grid");
-      grid.innerHTML = providers.map((p) => {
+      grid.innerHTML = providers.map((p, idx) => {
         const badgeLabel = STATUS_LABELS[p.status] || p.status;
         const metaParts = [p.plan, p.account].filter(Boolean).map(escapeHtml);
+        const isMovingSource = state.movingId === p.id;
+        const isMovingTarget = Boolean(state.movingId && state.movingId !== p.id);
         const windowsHtml = p.windows && p.windows.length
           ? `<div class="windows">${p.windows.map(renderWindow).join("")}</div>`
           : "";
@@ -572,13 +674,19 @@
           : "";
 
         return `
-          <article class="card ${escapeHtml(p.id)}">
+          <article class="card ${escapeHtml(p.id)}${isMovingSource ? " moving-source" : ""}${isMovingTarget ? " moving-target" : ""}" data-provider-id="${escapeHtml(p.id)}" draggable="true">
             <div class="card-head">
               <div>
                 <h2 class="provider-title">${escapeHtml(p.name)}</h2>
                 <div class="provider-meta">${metaParts.join(" · ") || "&nbsp;"}</div>
               </div>
-              <span class="badge ${escapeHtml(p.status)}">${escapeHtml(badgeLabel)}</span>
+              <div class="card-head-right">
+                <div class="reorder-btns">
+                  <button type="button" class="icon-btn" data-move="-1" data-provider="${escapeHtml(p.id)}" title="Move panel earlier" aria-label="Move ${escapeHtml(p.name)} earlier" ${idx === 0 ? "disabled" : ""}>&#8249;</button>
+                  <button type="button" class="icon-btn" data-move="1" data-provider="${escapeHtml(p.id)}" title="Move panel later" aria-label="Move ${escapeHtml(p.name)} later" ${idx === providers.length - 1 ? "disabled" : ""}>&#8250;</button>
+                </div>
+                <span class="badge ${escapeHtml(p.status)}">${escapeHtml(badgeLabel)}</span>
+              </div>
             </div>
             ${windowsHtml}
             ${msgHtml}
@@ -589,12 +697,38 @@
       }).join("");
     }
 
+    function updateStatusLine(ordered) {
+      const el = document.getElementById("last-updated");
+      if (state.movingId) {
+        const selected = ordered.find((p) => p.id === state.movingId);
+        if (selected) {
+          el.textContent = `Moving ${selected.name} — click another panel to place it there (click again or Esc to cancel)`;
+          return;
+        }
+        state.movingId = null;
+      }
+      const gen = fmtLocalTime(state.data.generated_at);
+      el.textContent = `Updated ${gen || state.data.generated_at} · Click or drag panels to reorder`;
+    }
+
     function renderAll() {
       if (!state.data) return;
-      renderSummary(state.data.providers || []);
-      renderProviders(state.data.providers || []);
-      const gen = fmtLocalTime(state.data.generated_at);
-      document.getElementById("last-updated").textContent = `Updated ${gen || state.data.generated_at} · Local live polling`;
+      const providers = state.data.providers || [];
+      const ordered = getOrderedProviders(providers);
+      if (state.movingId && !ordered.some((p) => p.id === state.movingId)) {
+        state.movingId = null;
+      }
+      renderSummary(ordered);
+      renderProviders(ordered);
+      const savedOrder = loadSavedOrder();
+      const resetBtn = document.getElementById("reset-order-btn");
+      if (resetBtn) {
+        const defaultIds = providers.map((p) => p.id);
+        const currentIds = ordered.map((p) => p.id);
+        const isCustom = Boolean(savedOrder && currentIds.some((id, idx) => id !== defaultIds[idx]));
+        resetBtn.hidden = !isCustom;
+      }
+      updateStatusLine(ordered);
     }
 
     async function loadUsage(forceRefresh = false) {
@@ -618,7 +752,7 @@
       document.querySelectorAll("[data-reset]").forEach((el) => {
         el.textContent = fmtCountdown(el.getAttribute("data-reset"));
       });
-      renderSummary(state.data.providers || []);
+      renderSummary(getOrderedProviders(state.data.providers || []));
     }
 
     function scheduleAutoRefresh() {
@@ -678,9 +812,27 @@
       }
     }
 
+    function applyNewOrder(nextOrder) {
+      saveOrder(nextOrder);
+      state.movingId = null;
+      renderAll();
+    }
+
     document.getElementById("refresh-btn").addEventListener("click", () => loadUsage(true));
+    document.getElementById("reset-order-btn").addEventListener("click", () => {
+      clearSavedOrder();
+      state.movingId = null;
+      renderAll();
+    });
     document.getElementById("auto-interval").addEventListener("change", scheduleAutoRefresh);
     document.getElementById("oauth-close-btn").addEventListener("click", closeOAuthModal);
+
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape" && state.movingId) {
+        state.movingId = null;
+        renderAll();
+      }
+    });
 
     document.getElementById("manual-submit-btn").addEventListener("click", async () => {
       const input = document.getElementById("manual-callback");
@@ -707,16 +859,94 @@
       }
     });
 
-    document.getElementById("provider-grid").addEventListener("click", async (ev) => {
-      const btn = ev.target.closest("[data-action]");
-      if (!btn) return;
-      const action = btn.getAttribute("data-action");
-      if (action === "connect_alibaba") {
-        await startAlibabaOAuth();
-      } else if (action === "disconnect_alibaba") {
-        await fetch("/api/oauth/alibaba/disconnect", { method: "POST" });
-        await loadUsage(true);
+    const providerGrid = document.getElementById("provider-grid");
+
+    providerGrid.addEventListener("click", async (ev) => {
+      const actionBtn = ev.target.closest("[data-action]");
+      if (actionBtn) {
+        const action = actionBtn.getAttribute("data-action");
+        if (action === "connect_alibaba") {
+          await startAlibabaOAuth();
+        } else if (action === "disconnect_alibaba") {
+          await fetch("/api/oauth/alibaba/disconnect", { method: "POST" });
+          await loadUsage(true);
+        }
+        return;
       }
+
+      const moveBtn = ev.target.closest("[data-move]");
+      if (moveBtn) {
+        if (!state.data || moveBtn.disabled) return;
+        const pid = moveBtn.getAttribute("data-provider");
+        const delta = Number(moveBtn.getAttribute("data-move"));
+        const currentIds = getOrderedProviders(state.data.providers || []).map((p) => p.id);
+        applyNewOrder(stepProviderOrder(currentIds, pid, delta));
+        return;
+      }
+
+      if (ev.target.closest("button, a, input, select, label")) return;
+      const sel = window.getSelection ? window.getSelection().toString() : "";
+      if (sel) return;
+
+      const card = ev.target.closest("[data-provider-id]");
+      if (!card || !state.data) return;
+      const pid = card.getAttribute("data-provider-id");
+      if (!state.movingId) {
+        state.movingId = pid;
+        renderAll();
+      } else if (state.movingId === pid) {
+        state.movingId = null;
+        renderAll();
+      } else {
+        const currentIds = getOrderedProviders(state.data.providers || []).map((p) => p.id);
+        applyNewOrder(reorderProviderIds(currentIds, state.movingId, pid));
+      }
+    });
+
+    providerGrid.addEventListener("dragstart", (ev) => {
+      const card = ev.target.closest("[data-provider-id]");
+      if (!card) return;
+      state.draggingId = card.getAttribute("data-provider-id");
+      state.movingId = null;
+      if (ev.dataTransfer) {
+        ev.dataTransfer.effectAllowed = "move";
+        ev.dataTransfer.setData("text/plain", state.draggingId);
+      }
+    });
+
+    providerGrid.addEventListener("dragover", (ev) => {
+      const card = ev.target.closest("[data-provider-id]");
+      if (!card || !state.draggingId) return;
+      const targetId = card.getAttribute("data-provider-id");
+      if (targetId === state.draggingId) return;
+      ev.preventDefault();
+      if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
+      card.classList.add("drag-over");
+    });
+
+    providerGrid.addEventListener("dragleave", (ev) => {
+      const card = ev.target.closest("[data-provider-id]");
+      if (!card || card.contains(ev.relatedTarget)) return;
+      card.classList.remove("drag-over");
+    });
+
+    providerGrid.addEventListener("drop", (ev) => {
+      const card = ev.target.closest("[data-provider-id]");
+      if (!card || !state.draggingId || !state.data) return;
+      ev.preventDefault();
+      card.classList.remove("drag-over");
+      const targetId = card.getAttribute("data-provider-id");
+      const fromId = state.draggingId;
+      state.draggingId = null;
+      if (fromId && targetId && fromId !== targetId) {
+        const currentIds = getOrderedProviders(state.data.providers || []).map((p) => p.id);
+        applyNewOrder(reorderProviderIds(currentIds, fromId, targetId));
+      }
+    });
+
+    providerGrid.addEventListener("dragend", () => {
+      state.draggingId = null;
+      providerGrid.querySelectorAll(".drag-over").forEach((el) => el.classList.remove("drag-over"));
     });
 
     loadUsage(false);
