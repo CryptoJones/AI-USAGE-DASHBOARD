@@ -461,6 +461,16 @@
       return "var(--ok)";
     }
 
+    function summaryDotColor(provider, maxUsed) {
+      if (provider.status === "error" || provider.status === "unavailable" || provider.status === "needs_auth") {
+        return STATUS_COLORS[provider.status] || "var(--muted)";
+      }
+      if (maxUsed != null) {
+        return barColor(maxUsed);
+      }
+      return STATUS_COLORS[provider.status] || "var(--muted)";
+    }
+
     function cycleTag(seconds) {
       if (!seconds) return "";
       if (seconds <= 21600) return "5H";
@@ -471,22 +481,23 @@
     function renderSummary(providers) {
       const strip = document.getElementById("summary-strip");
       strip.innerHTML = providers.map((p) => {
-        const dotColor = STATUS_COLORS[p.status] || "var(--muted)";
+        let maxUsed = null;
         let summaryVal = STATUS_LABELS[p.status] || p.status;
         if (p.windows && p.windows.length > 0) {
-          const pctWindows = p.windows.filter((w) => w.used_percent != null);
+          const pctWindows = p.windows.filter((w) => w.used_percent != null && !Number.isNaN(Number(w.used_percent)));
           const soonest = p.windows
             .map((w) => w.resets_at)
             .filter(Boolean)
             .sort()[0];
           if (pctWindows.length > 0) {
-            const maxUsed = Math.max(...pctWindows.map((w) => w.used_percent));
+            maxUsed = Math.max(...pctWindows.map((w) => Number(w.used_percent)));
             const rem = Math.max(0, 100 - maxUsed);
             summaryVal = `${rem.toFixed(0)}% left` + (soonest ? ` · ${fmtCountdown(soonest)}` : "");
           } else if (soonest) {
             summaryVal = `Resets ${fmtCountdown(soonest)}`;
           }
         }
+        const dotColor = summaryDotColor(p, maxUsed);
         return `
           <div class="summary-pill">
             <div class="summary-left">
