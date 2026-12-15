@@ -1,0 +1,275 @@
+"""Unit tests for provider parsers, cryptographic signers, and dashboard API routes."""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+import unittest
+import urllib.request
+from http.server import ThreadingHTTPServer
+from unittest.mock import patch
+
+from ai_usage.providers.alibaba import (
+    build_authorization_url,
+    create_pkce_pair,
+    parse_coding_plan_windows,
+    parse_token_plan_windows,
+    sign_acs3_request,
+)
+from ai_usage.providers.google import _parse_agy_buckets, parse_agy_usage_stdout
+from ai_usage.providers.grok import _select_grok_session, parse_grok_billing
+from ai_usage.providers.tencent import build_tc3_headers, parse_tencent_package
+from ai_usage.server import DashboardHandler, _to_codexbar_snapshot
+from ai_usage.utils import parse_timestamp_utc, read_secret
+
+
+class UtilsTests(unittest.TestCase):
+    def test_parse_timestamps(self) -> None:
+        self.assertEqual(parse_timestamp_utc("2026-12-20T00:20:00Z"), "2026-12-20T00:20:00Z")
+        self.assertEqual(parse_timestamp_utc("2027-01-03 05:56:46"), "2027-01-03T05:56:46Z")
+        self.assertEqual(parse_timestamp_utc(1797347400000), "2026-12-15T15:10:00Z")
+        self.assertIsNone(parse_timestamp_utc(None))
+
+    def test_read_secret_prefers_env(self) -> None:
+        with patch.dict(os.environ, {"TEST_SECRET_VAR": "env-val"}):
+            with patch("ai_usage.utils.read_pass") as mock_pass:
+                self.assertEqual(read_secret("TEST_SECRET_VAR", "some/pass"), "env-val")
+                mock_pass.assert_not_called()
+
+
+class GoogleTests(unittest.TestCase):
+    def test_parse_agy_usage_stdout(self) -> None:
+        sample = (
+            "debug line\n"
+            + json.dumps(
+                {
+                    "status": "SUCCESS",
+                    "command": {
+                        "name": "usage",
+                        "data": {
+                            "groups": [
+                                {
+                                    "name": "Gemini Models",
+                                    "description": "Models: Gemini 4",
+                                    "buckets": [
+                                        {
+                                            "id": "gemini-weekly",
+                                            "name": "Weekly Limit Remaining",
+                                            "window": "weekly",
+                                            "remaining_fraction": 0.75,
+                                            "reset_time": "2026-12-20T00:20:00Z",
+                                        },
+                                        {
+                                            "id": "gemini-5h",
+                                            "name": "Five Hour Limit Remaining",
+                                            "window": "5h",
+                                            "remaining_fraction": 0.98,
+                                            "reset_time": "2026-12-15T20:05:34Z",
+                                        },
+                                    ],
+                                }
+                            ]
+                        },
+                    },
+                }
+            )
+        )
+        data = parse_agy_usage_stdout(sample)
+        self.assertIsNotNone(data)
+        windows, details = _parse_agy_buckets(data)
+        self.assertEqual(len(windows), 2)
+        self.assertEqual(windows[0].remaining_percent, 75.0)
+        self.assertEqual(windows[0].used_percent, 25.0)
+        self.assertEqual(windows[1].window_seconds, 18000)
+        self.assertEqual(details[0].value, "Models: Gemini 4")
+
+
+class GrokTests(unittest.TestCase):
+    def test_parse_grok_billing(self) -> None:
+        payload = {
+            "config": {
+                "currentPeriod": {
+                    "type": "USAGE_PERIOD_TYPE_WEEKLY",
+                    "start": "2026-12-10T19:33:00+00:00",
+                    "end": "2026-12-17T19:33:00+00:00",
+                },
+                "creditUsagePercent": 38.0,
+                "productUsage": [
+                    {"product": "GrokBuild", "usagePercent": 33.0},
+                    {"product": "Cursor", "usagePercent": 5.0},
+                ],
+                "isUnifiedBillingUser": True,
+                "prepaidBalance": {"val": 0},
+            }
+        }
+        status = parse_grok_billing(payload, account_label="user@example.com")
+        self.assertEqual(status.status, "ok")
+        self.assertEqual(len(status.windows), 1)
+        self.assertEqual(status.windows[0].used_percent, 38.0)
+        self.assertEqual(status.windows[0].remaining_percent, 62.0)
+        self.assertEqual(status.windows[0].resets_at, "2026-12-17T19:33:00Z")
+        self.assertIn("GrokBuild: 33.0%", status.details[0].value)
+
+    def test_select_grok_session_skips_cursor(self) -> None:
+        auth = {
+            "cursor::session": {"key": "bad-tok"},
+            "https://auth.x.ai::123": {"key": "good-tok", "expires_at": "2099-01-01T00:00:00Z"},
+        }
+        session, err = _select_grok_session(auth)
+        self.assertIsNone(err)
+        self.assertEqual(session["key"], "good-tok")
+
+
+class TencentTests(unittest.TestCase):
+    def test_tc3_signature_deterministic(self) -> None:
+        headers = build_tc3_headers(
+            secret_id="AKIDTEST",
+            secret_key="SECRETKEYTEST",
+            action="DescribeTokenPlanPersonalPackage",
+            payload='{"ProductType":"personal"}',
+            timestamp=1700000000,
+        )
+        self.assertEqual(headers["X-TC-Action"], "DescribeTokenPlanPersonalPackage")
+        self.assertEqual(headers["X-TC-Region"], "ap-singapore")
+        self.assertTrue(headers["Authorization"].startswith("TC3-HMAC-SHA256 Credential=AKIDTEST/2023-11-14/tokenhub/tc3_request"))
+
+    def test_parse_tencent_package(self) -> None:
+        body = {
+            "Response": {
+                "ProductType": "personal",
+                "PackageStatus": "ACTIVE",
+                "ResourceId": "pre-tp-sg-test",
+                "TotalCredits": "7900",
+                "TotalUsed": "4747.25",
+                "CycleCredits": "7900",
+                "StartTime": "2026-12-03 05:56:47",
+                "ExpireTime": "2027-01-03 05:56:46",
+                "AutoRenewFlag": 1,
+                "PrepayInquiryKey": "sv_lmp_tokenplan_eh_pro",
+                "InputToken": 30000000,
+                "OutputToken": 5000000,
+                "CacheToken": 720000000,
+            }
+        }
+        status = parse_tencent_package(body)
+        self.assertEqual(status.status, "ok")
+        self.assertEqual(status.windows[0].used_amount, 4747.25)
+        self.assertEqual(status.windows[0].total_amount, 7900.0)
+        self.assertAlmostEqual(status.windows[0].used_percent, 60.09, places=2)
+        self.assertEqual(status.windows[0].resets_at, "2027-01-03T05:56:46Z")
+
+
+class AlibabaTests(unittest.TestCase):
+    def test_pkce_and_auth_url(self) -> None:
+        state, verifier, challenge = create_pkce_pair()
+        self.assertTrue(len(state) > 20)
+        self.assertTrue(len(verifier) > 20)
+        url = build_authorization_url("http://127.0.0.1:9999/oauth/callback", state, challenge)
+        self.assertIn("signin.alibabacloud.com/oauth2/v1/auth", url)
+        self.assertIn("code_challenge_method=S256", url)
+
+    def test_acs3_signature_headers(self) -> None:
+        headers = sign_acs3_request(
+            access_key_id="STS.TESTID",
+            access_key_secret="TESTSECRET",
+            security_token="SECTOK",
+            action="GenerateCLIAccessToken",
+            version="2026-02-10",
+            host="modelstudio.ap-southeast-1.aliyuncs.com",
+            pathname="/modelstudio/cli/generateAccessToken",
+            date_iso="2026-12-15T15:00:00Z",
+            nonce="nonce-123",
+        )
+        self.assertEqual(headers["x-acs-security-token"], "SECTOK")
+        self.assertTrue(headers["authorization"].startswith("ACS3-HMAC-SHA256 Credential=STS.TESTID"))
+
+    def test_parse_token_plan_and_coding_plan(self) -> None:
+        tp = parse_token_plan_windows(
+            {
+                "per5HourPercentage": 0.25,
+                "per5HourResetTime": 1797360000000,
+                "per1MonthPercentage": 0.40,
+                "per1MonthResetTime": 1798761600000,
+            }
+        )
+        self.assertEqual([w.label for w in tp], ["5-Hour Quota", "Monthly Quota"])
+        self.assertEqual(tp[0].used_percent, 25.0)
+        self.assertEqual(tp[1].used_percent, 40.0)
+
+        cp, inst = parse_coding_plan_windows(
+            {
+                "codingPlanInstanceInfos": [
+                    {
+                        "status": "VALID",
+                        "instanceType": "Pro",
+                        "codingPlanQuotaInfo": {
+                            "per5HourUsedQuota": 10,
+                            "per5HourTotalQuota": 100,
+                            "per5HourQuotaNextRefreshTime": 1797360000000,
+                        },
+                    }
+                ]
+            }
+        )
+        self.assertEqual(inst, "Pro")
+        self.assertEqual(len(cp), 1)
+        self.assertEqual(cp[0].used_percent, 10.0)
+
+
+class ServerAndCodexBarTests(unittest.TestCase):
+    def test_codexbar_snapshot_conversion(self) -> None:
+        snap = _to_codexbar_snapshot(
+            {
+                "name": "Tencent TokenHub",
+                "status": "ok",
+                "plan": "sv_lmp_tokenplan_eh_pro",
+                "account": "pkg-123",
+                "windows": [
+                    {
+                        "used_percent": 60.1,
+                        "resets_at": "2027-01-03T05:56:46Z",
+                        "window_seconds": 2592000,
+                        "used_amount": 4747.25,
+                        "total_amount": 7900,
+                        "unit": "credits",
+                    }
+                ],
+                "details": [{"label": "Package Status", "value": "ACTIVE"}],
+            }
+        )
+        self.assertEqual(snap["primary"]["usedPercent"], 60.1)
+        self.assertEqual(snap["primary"]["windowMinutes"], 43200)
+        self.assertEqual(snap["accountEmail"], "pkg-123")
+
+    def test_http_health_and_codexbar_route(self) -> None:
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), DashboardHandler)
+        port = srv.server_address[1]
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=5) as r:
+                self.assertEqual(json.loads(r.read().decode()), {"ok": True})
+            with patch(
+                "ai_usage.server.fetch_tencent_usage",
+                return_value=parse_tencent_package(
+                    {
+                        "Response": {
+                            "PackageStatus": "ACTIVE",
+                            "TotalCredits": "100",
+                            "TotalUsed": "25",
+                            "ExpireTime": "2027-01-03 05:56:46",
+                        }
+                    }
+                ),
+            ):
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/codexbar/tencent", timeout=5) as r:
+                    data = json.loads(r.read().decode())
+                    self.assertEqual(data["primary"]["usedPercent"], 25.0)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+
+if __name__ == "__main__":
+    unittest.main()

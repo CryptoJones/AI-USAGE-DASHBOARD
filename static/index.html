@@ -1,0 +1,684 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Usage &amp; Resets</title>
+  <style>
+    :root {
+      --bg: #0b0f14;
+      --surface: #121821;
+      --surface-2: #18202c;
+      --border: #253041;
+      --text: #e6edf3;
+      --muted: #8b98a9;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --info: #38bdf8;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: radial-gradient(circle at top right, #131c2b 0%, var(--bg) 55%);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    .wrap {
+      max-width: 1220px;
+      margin: 0 auto;
+      padding: 24px 20px 40px;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 18px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 1.45rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .subtitle {
+      margin-top: 4px;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+    select, button, input {
+      font-family: inherit;
+      font-size: 0.85rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      padding: 8px 12px;
+    }
+    button {
+      cursor: pointer;
+      font-weight: 600;
+      transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+    }
+    button:hover:not(:disabled) {
+      background: var(--surface-2);
+      border-color: #3a4b63;
+    }
+    button:disabled {
+      opacity: 0.55;
+      cursor: wait;
+    }
+    button.primary {
+      background: #1d4ed8;
+      border-color: #2563eb;
+      color: #fff;
+    }
+    button.primary:hover:not(:disabled) {
+      background: #2563eb;
+    }
+    button.danger {
+      background: transparent;
+      border-color: #4c2328;
+      color: #fca5a5;
+      font-size: 0.78rem;
+      padding: 5px 10px;
+    }
+    button.danger:hover:not(:disabled) {
+      background: #2a1216;
+    }
+    .summary-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+    .summary-pill {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .summary-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 999px;
+      flex-shrink: 0;
+    }
+    .summary-name {
+      font-size: 0.85rem;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .summary-val {
+      font-family: var(--mono);
+      font-size: 0.82rem;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+    @media (max-width: 880px) {
+      .grid { grid-template-columns: 1fr; }
+      .summary-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 520px) {
+      .summary-strip { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-top: 3px solid var(--accent, var(--border));
+      border-radius: 12px;
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .card.alibaba { --accent: #f97316; }
+    .card.tencent { --accent: #06b6d4; }
+    .card.google  { --accent: #34d399; }
+    .card.grok    { --accent: #a78bfa; }
+
+    .card-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .provider-title {
+      margin: 0;
+      font-size: 1.08rem;
+      font-weight: 700;
+    }
+    .provider-meta {
+      margin-top: 4px;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    .badge {
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+    }
+    .badge.ok { background: rgba(34, 197, 94, 0.14); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.35); }
+    .badge.partial { background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.35); }
+    .badge.needs_auth { background: rgba(245, 158, 11, 0.14); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35); }
+    .badge.error, .badge.unavailable { background: rgba(239, 68, 68, 0.14); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.35); }
+
+    .windows {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .window-box {
+      background: var(--surface-2);
+      border: 1px solid #222d3d;
+      border-radius: 9px;
+      padding: 12px 14px;
+    }
+    .window-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 10px;
+      margin-bottom: 8px;
+    }
+    .window-label {
+      font-size: 0.88rem;
+      font-weight: 600;
+    }
+    .window-pct {
+      font-family: var(--mono);
+      font-size: 0.85rem;
+      font-weight: 700;
+    }
+    .bar-track {
+      width: 100%;
+      height: 8px;
+      background: #0c1118;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      transition: width 0.35s ease;
+    }
+    .window-bottom {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 8px;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+    .reset-countdown {
+      font-family: var(--mono);
+      color: var(--text);
+      font-weight: 600;
+    }
+    .details {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      border-top: 1px solid #1e2736;
+      padding-top: 10px;
+      font-size: 0.8rem;
+    }
+    .detail-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .detail-k { color: var(--muted); flex-shrink: 0; }
+    .detail-v {
+      color: var(--text);
+      text-align: right;
+      font-family: var(--mono);
+      font-size: 0.77rem;
+      word-break: break-word;
+    }
+    .error-banner {
+      background: rgba(239, 68, 68, 0.1);
+      border: 1px solid rgba(239, 68, 68, 0.3);
+      color: #fca5a5;
+      border-radius: 8px;
+      padding: 9px 12px;
+      font-size: 0.8rem;
+    }
+    .warn-banner {
+      background: rgba(245, 158, 11, 0.1);
+      border: 1px solid rgba(245, 158, 11, 0.3);
+      color: #fcd34d;
+      border-radius: 8px;
+      padding: 9px 12px;
+      font-size: 0.8rem;
+    }
+    .actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 8, 12, 0.72);
+      display: none;
+      place-items: center;
+      padding: 20px;
+      z-index: 50;
+    }
+    .modal-backdrop.open { display: grid; }
+    .modal {
+      width: 100%;
+      max-width: 560px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .modal h2 { margin: 0; font-size: 1.1rem; }
+    .modal p { margin: 0; font-size: 0.86rem; color: var(--muted); line-height: 1.45; }
+    .auth-link {
+      display: block;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      color: #60a5fa;
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      word-break: break-all;
+      text-decoration: none;
+    }
+    .modal-row {
+      display: flex;
+      gap: 8px;
+    }
+    .modal-row input { flex: 1; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>AI Usage &amp; Resets</h1>
+        <div class="subtitle" id="last-updated">Loading usage data…</div>
+      </div>
+      <div class="controls">
+        <label style="font-size:0.82rem;color:var(--muted);">
+          Auto
+          <select id="auto-interval" aria-label="Auto refresh interval">
+            <option value="0">Off</option>
+            <option value="30000">30s</option>
+            <option value="60000" selected>60s</option>
+            <option value="300000">5m</option>
+          </select>
+        </label>
+        <button id="refresh-btn" class="primary" type="button">Refresh Now</button>
+      </div>
+    </header>
+
+    <section class="summary-strip" id="summary-strip"></section>
+    <main class="grid" id="provider-grid"></main>
+  </div>
+
+  <div class="modal-backdrop" id="oauth-modal">
+    <div class="modal">
+      <h2>Connect Alibaba Cloud Model Studio</h2>
+      <p>
+        Sign in with your Alibaba Cloud account in the opened browser tab.
+        Once authorized, this dashboard will automatically receive the callback, store the refreshable OAuth token locally (<code>0600</code>), and load your Token Plan quotas.
+      </p>
+      <a id="oauth-link" class="auth-link" href="#" target="_blank" rel="noopener noreferrer">Preparing login URL…</a>
+      <div class="subtitle" id="oauth-status-text">Waiting for authorization…</div>
+      <div class="modal-row">
+        <input id="manual-callback" type="text" placeholder="Optional: paste http://127.0.0.1:.../oauth/callback?code=... if authorizing remotely">
+        <button id="manual-submit-btn" type="button">Submit URL</button>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button id="oauth-close-btn" type="button">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const state = {
+      data: null,
+      refreshTimer: null,
+      oauthPollTimer: null,
+    };
+
+    const STATUS_COLORS = {
+      ok: "var(--ok)",
+      partial: "var(--info)",
+      needs_auth: "var(--warn)",
+      unavailable: "var(--danger)",
+      error: "var(--danger)",
+    };
+
+    const STATUS_LABELS = {
+      ok: "Live",
+      partial: "Partial",
+      needs_auth: "Connect",
+      unavailable: "Unavailable",
+      error: "Error",
+    };
+
+    function escapeHtml(str) {
+      return String(str ?? "").replace(/[&<>"']/g, (ch) => (
+        { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]
+      ));
+    }
+
+    function fmtNumber(val) {
+      if (val == null || Number.isNaN(val)) return "";
+      const num = Number(val);
+      return Number.isInteger(num) ? num.toLocaleString() : num.toLocaleString(undefined, { maximumFractionDigits: 2 });
+    }
+
+    function fmtCountdown(iso) {
+      if (!iso) return "—";
+      const target = Date.parse(iso);
+      if (Number.isNaN(target)) return "—";
+      const diffSec = Math.floor((target - Date.now()) / 1000);
+      if (diffSec <= 0) return "reset due";
+      const d = Math.floor(diffSec / 86400);
+      const h = Math.floor((diffSec % 86400) / 3600);
+      const m = Math.floor((diffSec % 3600) / 60);
+      const s = diffSec % 60;
+      if (d > 0) return `${d}d ${h}h ${m}m`;
+      if (h > 0) return `${h}h ${m}m`;
+      return `${m}m ${s}s`;
+    }
+
+    function fmtLocalTime(iso) {
+      if (!iso) return "";
+      const dt = new Date(iso);
+      if (Number.isNaN(dt.getTime())) return "";
+      return dt.toLocaleString(undefined, {
+        weekday: "short",
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+      });
+    }
+
+    function barColor(usedPct) {
+      if (usedPct >= 85) return "var(--danger)";
+      if (usedPct >= 60) return "var(--warn)";
+      return "var(--ok)";
+    }
+
+    function renderSummary(providers) {
+      const strip = document.getElementById("summary-strip");
+      strip.innerHTML = providers.map((p) => {
+        const dotColor = STATUS_COLORS[p.status] || "var(--muted)";
+        let summaryVal = STATUS_LABELS[p.status] || p.status;
+        if (p.windows && p.windows.length > 0) {
+          const maxUsed = Math.max(...p.windows.map((w) => w.used_percent ?? 0));
+          const rem = Math.max(0, 100 - maxUsed);
+          const soonest = p.windows
+            .map((w) => w.resets_at)
+            .filter(Boolean)
+            .sort()[0];
+          summaryVal = `${rem.toFixed(0)}% left` + (soonest ? ` · ${fmtCountdown(soonest)}` : "");
+        }
+        return `
+          <div class="summary-pill">
+            <div class="summary-left">
+              <span class="dot" style="background:${dotColor}"></span>
+              <span class="summary-name">${escapeHtml(p.name)}</span>
+            </div>
+            <span class="summary-val">${escapeHtml(summaryVal)}</span>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function renderWindow(w) {
+      const used = w.used_percent != null ? Number(w.used_percent) : null;
+      const rem = w.remaining_percent != null ? Number(w.remaining_percent) : (used != null ? Math.max(0, 100 - used) : null);
+      const pctText = used != null ? `${used.toFixed(1)}% used (${rem.toFixed(1)}% left)` : "—";
+      const amountText = (w.used_amount != null && w.total_amount != null)
+        ? `${fmtNumber(w.used_amount)} / ${fmtNumber(w.total_amount)} ${escapeHtml(w.unit || "")}`
+        : "";
+      const resetTimeStr = fmtLocalTime(w.resets_at);
+      const resetCell = w.resets_at
+        ? `Resets in <span class="reset-countdown" data-reset="${escapeHtml(w.resets_at)}">${fmtCountdown(w.resets_at)}</span>${resetTimeStr ? ` (${escapeHtml(resetTimeStr)})` : ""}`
+        : "No reset timestamp";
+      return `
+        <div class="window-box">
+          <div class="window-top">
+            <span class="window-label">${escapeHtml(w.label)}</span>
+            <span class="window-pct">${escapeHtml(pctText)}</span>
+          </div>
+          <div class="bar-track">
+            <div class="bar-fill" style="width:${used != null ? Math.min(100, Math.max(0, used)) : 0}%;background:${used != null ? barColor(used) : "var(--border)"}"></div>
+          </div>
+          <div class="window-bottom">
+            <span>${amountText || "&nbsp;"}</span>
+            <span>${resetCell}</span>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderProviders(providers) {
+      const grid = document.getElementById("provider-grid");
+      grid.innerHTML = providers.map((p) => {
+        const badgeLabel = STATUS_LABELS[p.status] || p.status;
+        const metaParts = [p.plan, p.account].filter(Boolean).map(escapeHtml);
+        const windowsHtml = p.windows && p.windows.length
+          ? `<div class="windows">${p.windows.map(renderWindow).join("")}</div>`
+          : "";
+        const msgHtml = p.error
+          ? `<div class="${p.status === "needs_auth" ? "warn-banner" : "error-banner"}">${escapeHtml(p.error)}</div>`
+          : "";
+        const detailsHtml = p.details && p.details.length
+          ? `<div class="details">${p.details.map((d) => `
+              <div class="detail-row">
+                <span class="detail-k">${escapeHtml(d.label)}</span>
+                <span class="detail-v">${escapeHtml(d.value)}</span>
+              </div>
+            `).join("")}</div>`
+          : "";
+        const actionsHtml = p.actions && p.actions.length
+          ? `<div class="actions">${p.actions.map((a) => `
+              <button type="button" class="${a.kind === "danger" ? "danger" : "primary"}" data-action="${escapeHtml(a.id)}">
+                ${escapeHtml(a.label)}
+              </button>
+            `).join("")}</div>`
+          : "";
+
+        return `
+          <article class="card ${escapeHtml(p.id)}">
+            <div class="card-head">
+              <div>
+                <h2 class="provider-title">${escapeHtml(p.name)}</h2>
+                <div class="provider-meta">${metaParts.join(" · ") || "&nbsp;"}</div>
+              </div>
+              <span class="badge ${escapeHtml(p.status)}">${escapeHtml(badgeLabel)}</span>
+            </div>
+            ${windowsHtml}
+            ${msgHtml}
+            ${detailsHtml}
+            ${actionsHtml}
+          </article>
+        `;
+      }).join("");
+    }
+
+    function renderAll() {
+      if (!state.data) return;
+      renderSummary(state.data.providers || []);
+      renderProviders(state.data.providers || []);
+      const gen = fmtLocalTime(state.data.generated_at);
+      document.getElementById("last-updated").textContent = `Updated ${gen || state.data.generated_at} · Local live polling`;
+    }
+
+    async function loadUsage(forceRefresh = false) {
+      const btn = document.getElementById("refresh-btn");
+      btn.disabled = true;
+      btn.textContent = "Refreshing…";
+      try {
+        const res = await fetch(`/api/usage${forceRefresh ? "?refresh=1" : ""}`, { cache: "no-store" });
+        state.data = await res.json();
+        renderAll();
+      } catch (err) {
+        document.getElementById("last-updated").textContent = `Error fetching usage: ${err}`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Refresh Now";
+      }
+    }
+
+    function tickCountdowns() {
+      if (!state.data) return;
+      document.querySelectorAll("[data-reset]").forEach((el) => {
+        el.textContent = fmtCountdown(el.getAttribute("data-reset"));
+      });
+      renderSummary(state.data.providers || []);
+    }
+
+    function scheduleAutoRefresh() {
+      if (state.refreshTimer) clearInterval(state.refreshTimer);
+      const ms = Number(document.getElementById("auto-interval").value);
+      if (ms > 0) {
+        state.refreshTimer = setInterval(() => loadUsage(true), ms);
+      }
+    }
+
+    function closeOAuthModal() {
+      document.getElementById("oauth-modal").classList.remove("open");
+      if (state.oauthPollTimer) {
+        clearInterval(state.oauthPollTimer);
+        state.oauthPollTimer = null;
+      }
+    }
+
+    async function startAlibabaOAuth() {
+      const modal = document.getElementById("oauth-modal");
+      const link = document.getElementById("oauth-link");
+      const statusText = document.getElementById("oauth-status-text");
+      modal.classList.add("open");
+      statusText.textContent = "Starting local OAuth listener…";
+      link.textContent = "Preparing login URL…";
+      link.href = "#";
+
+      try {
+        const res = await fetch("/api/oauth/alibaba/start", { method: "POST" });
+        const payload = await res.json();
+        if (!res.ok || payload.error) {
+          statusText.textContent = payload.error || "Failed to start OAuth flow";
+          return;
+        }
+        link.href = payload.auth_url;
+        link.textContent = payload.auth_url;
+        statusText.textContent = "Waiting for sign-in in browser…";
+        window.open(payload.auth_url, "_blank", "noopener,noreferrer");
+
+        if (state.oauthPollTimer) clearInterval(state.oauthPollTimer);
+        state.oauthPollTimer = setInterval(async () => {
+          try {
+            const sRes = await fetch("/api/oauth/alibaba/status", { cache: "no-store" });
+            const st = await sRes.json();
+            if (st.connected || st.flow_status === "connected") {
+              closeOAuthModal();
+              await loadUsage(true);
+            } else if (st.flow_status === "error" || st.flow_status === "expired") {
+              statusText.textContent = st.flow_error || "OAuth failed";
+              clearInterval(state.oauthPollTimer);
+              state.oauthPollTimer = null;
+            }
+          } catch (_) {}
+        }, 1500);
+      } catch (err) {
+        statusText.textContent = `OAuth error: ${err}`;
+      }
+    }
+
+    document.getElementById("refresh-btn").addEventListener("click", () => loadUsage(true));
+    document.getElementById("auto-interval").addEventListener("change", scheduleAutoRefresh);
+    document.getElementById("oauth-close-btn").addEventListener("click", closeOAuthModal);
+
+    document.getElementById("manual-submit-btn").addEventListener("click", async () => {
+      const input = document.getElementById("manual-callback");
+      const statusText = document.getElementById("oauth-status-text");
+      const url = input.value.trim();
+      if (!url) return;
+      statusText.textContent = "Exchanging callback URL…";
+      try {
+        const res = await fetch("/api/oauth/alibaba/callback", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ callback_url: url }),
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) {
+          statusText.textContent = data.error || "Callback failed";
+          return;
+        }
+        input.value = "";
+        closeOAuthModal();
+        await loadUsage(true);
+      } catch (err) {
+        statusText.textContent = `Error: ${err}`;
+      }
+    });
+
+    document.getElementById("provider-grid").addEventListener("click", async (ev) => {
+      const btn = ev.target.closest("[data-action]");
+      if (!btn) return;
+      const action = btn.getAttribute("data-action");
+      if (action === "connect_alibaba") {
+        await startAlibabaOAuth();
+      } else if (action === "disconnect_alibaba") {
+        await fetch("/api/oauth/alibaba/disconnect", { method: "POST" });
+        await loadUsage(true);
+      }
+    });
+
+    loadUsage(false);
+    scheduleAutoRefresh();
+    setInterval(tickCountdowns, 1000);
+  </script>
+</body>
+</html>
