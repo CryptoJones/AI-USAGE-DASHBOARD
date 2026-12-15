@@ -497,8 +497,9 @@
     }
 
     function barColor(usedPct) {
-      if (usedPct >= 85) return "var(--danger)";
-      if (usedPct >= 60) return "var(--warn)";
+      const remPct = Math.max(0, 100 - usedPct);
+      if (remPct < 33) return "var(--danger)";
+      if (remPct < 66) return "var(--warn)";
       return "var(--ok)";
     }
 

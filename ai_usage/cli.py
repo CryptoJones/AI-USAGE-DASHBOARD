@@ -36,7 +36,8 @@ def _bar(used_pct: float | None, width: int = 22) -> str:
     fill_char = "█"
     empty_char = "░"
     raw = fill_char * filled + empty_char * (width - filled)
-    color = "31" if clamped >= 85 else ("33" if clamped >= 60 else "32")
+    rem = 100.0 - clamped
+    color = "31" if rem < 33 else ("33" if rem < 66 else "32")
     return f"[{_c(color, raw)}]"
 
 
