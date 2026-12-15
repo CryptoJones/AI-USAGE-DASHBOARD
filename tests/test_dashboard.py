@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shutil
+import subprocess
 import threading
 import unittest
 import urllib.request
@@ -342,9 +345,66 @@ class ServerAndCodexBarTests(unittest.TestCase):
                 with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/codexbar/tencent", timeout=5) as r:
                     data = json.loads(r.read().decode())
                     self.assertEqual(data["primary"]["usedPercent"], 25.0)
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5) as r:
+                html_body = r.read().decode()
+                self.assertIn("summaryDotColor", html_body)
         finally:
             srv.shutdown()
             srv.server_close()
+
+    def test_summary_traffic_light_colors(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node runtime not installed")
+
+        with open(
+            os.path.join(os.path.dirname(__file__), "..", "static", "index.html"),
+            encoding="utf-8",
+        ) as f:
+            html_body = f.read()
+
+        match = re.search(r"<script>([\s\S]*?)</script>", html_body)
+        self.assertIsNotNone(match)
+        script = match.group(1)
+        fn_block = script[script.index("const STATUS_COLORS") : script.index("function renderWindow")]
+
+        js_harness = f"""
+let capturedHtml = "";
+const document = {{ getElementById: () => ({{ set innerHTML(v) {{ capturedHtml = v; }} }}) }};
+{fn_block}
+renderSummary([
+  {{ id: "alibaba", name: "Alibaba Model Studio", status: "ok", windows: [{{ used_percent: 100.0, resets_at: "2027-01-11T16:00:00Z" }}] }},
+  {{ id: "tencent", name: "Tencent TokenHub", status: "ok", windows: [{{ used_percent: 60.21, resets_at: "2027-01-03T05:56:46Z" }}] }},
+  {{ id: "google", name: "Google", status: "ok", windows: [{{ used_percent: 36.7 }}, {{ used_percent: 47.23 }}] }},
+  {{ id: "partial_no_win", name: "Partial", status: "partial", windows: [] }},
+  {{ id: "auth_err", name: "Auth", status: "needs_auth", windows: [] }},
+  {{ id: "broken", name: "Broken", status: "error", windows: [] }},
+]);
+process.stdout.write(JSON.stringify({{
+  html: capturedHtml,
+  errDot: summaryDotColor({{ status: "error" }}, 0),
+  unavailDot: summaryDotColor({{ status: "unavailable" }}, 0),
+}}));
+"""
+        proc = subprocess.run([node, "-e", js_harness], capture_output=True, text=True, check=True)
+        result = json.loads(proc.stdout)
+        pills = re.findall(
+            r'<span class="dot" style="background:([^"]+)"></span>\s*<span class="summary-name">([^<]+)</span>',
+            result["html"],
+        )
+        self.assertEqual(
+            pills,
+            [
+                ("var(--danger)", "Alibaba Model Studio"),
+                ("var(--warn)", "Tencent TokenHub"),
+                ("var(--ok)", "Google"),
+                ("var(--info)", "Partial"),
+                ("var(--warn)", "Auth"),
+                ("var(--danger)", "Broken"),
+            ],
+        )
+        self.assertEqual(result["errDot"], "var(--danger)")
+        self.assertEqual(result["unavailDot"], "var(--danger)")
 
 
 if __name__ == "__main__":
