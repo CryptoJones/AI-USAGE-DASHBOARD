@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ai-usage-dashboard"
 version = "0.1.0"
-description = "Self-hosted web dashboard and CLI to monitor Alibaba, Tencent, Google, and Grok AI usage and reset timers"
+description = "Self-hosted web dashboard and CLI to monitor Alibaba, Tencent, Google, Grok, and Anthropic AI usage and reset timers"
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"

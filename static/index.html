@@ -99,7 +99,7 @@
     }
     .summary-strip {
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
       gap: 10px;
       margin-bottom: 18px;
     }
@@ -160,10 +160,11 @@
       flex-direction: column;
       gap: 14px;
     }
-    .card.alibaba { --accent: #f97316; }
-    .card.tencent { --accent: #06b6d4; }
-    .card.google  { --accent: #34d399; }
-    .card.grok    { --accent: #a78bfa; }
+    .card.alibaba   { --accent: #f97316; }
+    .card.tencent   { --accent: #06b6d4; }
+    .card.google    { --accent: #34d399; }
+    .card.grok      { --accent: #a78bfa; }
+    .card.anthropic { --accent: #d97757; }
 
     .card-head {
       display: flex;

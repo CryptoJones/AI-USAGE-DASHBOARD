@@ -10,6 +10,7 @@ from typing import Any, Callable
 from ..models import ProviderStatus
 from ..utils import utc_now_iso
 from .alibaba import fetch_alibaba_usage
+from .anthropic import fetch_anthropic_usage
 from .google import fetch_google_usage
 from .grok import fetch_grok_usage
 from .tencent import fetch_tencent_usage
@@ -19,6 +20,7 @@ PROVIDERS: list[tuple[str, Callable[[], ProviderStatus]]] = [
     ("tencent", fetch_tencent_usage),
     ("google", fetch_google_usage),
     ("grok", fetch_grok_usage),
+    ("anthropic", fetch_anthropic_usage),
 ]
 
 _CACHE_LOCK = threading.Lock()
