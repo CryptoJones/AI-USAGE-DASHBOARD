@@ -17,6 +17,7 @@ from ai_usage.providers.alibaba import (
     parse_token_plan_windows,
     sign_acs3_request,
 )
+from ai_usage.providers.anthropic import _format_plan_type, parse_anthropic_oauth_usage
 from ai_usage.providers.google import _parse_agy_buckets, parse_agy_usage_stdout
 from ai_usage.providers.grok import _select_grok_session, parse_grok_billing
 from ai_usage.providers.tencent import build_tc3_headers, parse_tencent_package
@@ -221,6 +222,57 @@ class AlibabaTests(unittest.TestCase):
         self.assertEqual(inst, "Pro")
         self.assertEqual(len(cp), 1)
         self.assertEqual(cp[0].used_percent, 10.0)
+
+
+class AnthropicTests(unittest.TestCase):
+    def test_format_plan_type(self) -> None:
+        self.assertEqual(_format_plan_type("max", "default_claude_max_20x"), "Claude Max (20x)")
+        self.assertEqual(_format_plan_type("pro", None), "Claude Pro")
+        self.assertIsNone(_format_plan_type(None, None))
+
+    def test_parse_anthropic_oauth_usage(self) -> None:
+        payload = {
+            "five_hour": {"utilization": 22.5, "resets_at": "2026-12-15T19:00:00Z"},
+            "seven_day": {"utilization": 41.0, "resets_at": "2026-12-20T00:00:00Z"},
+            "limits": [
+                {
+                    "kind": "weekly_scoped",
+                    "percent": 15.0,
+                    "resets_at": "2026-12-20T00:00:00Z",
+                    "scope": {"model": {"display_name": "Sonnet"}},
+                }
+            ],
+            "spend": {
+                "used": {"amount_minor": 1250, "currency": "USD", "exponent": 2},
+                "limit": {"amount_minor": 5000, "currency": "USD", "exponent": 2},
+                "percent": 25.0,
+            },
+        }
+        status = parse_anthropic_oauth_usage(payload, plan_label="Claude Max (20x)")
+        self.assertEqual(status.status, "ok")
+        self.assertEqual(status.plan, "Claude Max (20x)")
+        self.assertEqual([w.label for w in status.windows], ["5-Hour Session", "Weekly Limit", "Weekly (Sonnet)"])
+        self.assertEqual(status.windows[0].used_percent, 22.5)
+        self.assertEqual(status.windows[1].remaining_percent, 59.0)
+        self.assertEqual(status.details[0].label, "Extra Usage")
+        self.assertIn("12.50 / 50.00 USD", status.details[0].value)
+
+    def test_parse_anthropic_enterprise_spend_only(self) -> None:
+        payload = {
+            "extra_usage": {
+                "is_enabled": True,
+                "monthly_limit": 10000,
+                "used_credits": 3000,
+                "currency": "USD",
+                "decimal_places": 2,
+            }
+        }
+        status = parse_anthropic_oauth_usage(payload)
+        self.assertEqual(status.status, "ok")
+        self.assertEqual(len(status.windows), 1)
+        self.assertEqual(status.windows[0].used_percent, 30.0)
+        self.assertEqual(status.windows[0].used_amount, 30.0)
+        self.assertEqual(status.windows[0].total_amount, 100.0)
 
 
 class ServerAndCodexBarTests(unittest.TestCase):

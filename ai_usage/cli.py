@@ -165,7 +165,10 @@ def _cmd_logout(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="ai-usage", description="Monitor Alibaba, Tencent, Google, and Grok AI usage & resets.")
+    parser = argparse.ArgumentParser(
+        prog="ai-usage",
+        description="Monitor Alibaba, Tencent, Google, Grok, and Anthropic AI usage & resets.",
+    )
     sub = parser.add_subparsers(dest="command")
 
     p_status = sub.add_parser("status", help="Show current usage & reset countdowns (default)")

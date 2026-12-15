@@ -1,6 +1,6 @@
 # AI Usage Dashboard
 
-A lightweight, zero-dependency Python web dashboard and CLI (`ai-usage`) for monitoring quotas, credit usage, and reset countdowns across **Alibaba**, **Tencent**, **Google**, and **Grok** — plus a drop-in **CodexBar** plugin bridge for Tencent TokenHub.
+A lightweight, zero-dependency Python web dashboard and CLI (`ai-usage`) for monitoring quotas, credit usage, and reset countdowns across **Alibaba**, **Tencent**, **Google**, **Grok**, and **Anthropic** — plus a drop-in **CodexBar** plugin bridge for Tencent TokenHub.
 
 ## Providers Supported
 
@@ -10,6 +10,7 @@ A lightweight, zero-dependency Python web dashboard and CLI (`ai-usage`) for mon
 | **Tencent TokenHub** | Personal Token Plan credits used/remaining, cycle reset, and input/output/cache token totals (`DescribeTokenPlanPersonalPackage`) | `TENCENT_SECRET_ID` + `TENCENT_SECRET_KEY` (or `pass tencent/secret-id` + `tencent/secret-key`) |
 | **Google** | Antigravity (`agy -p /usage`) 5-hour & weekly pools + resets, alongside Gemini API key health | Signed-in `agy` CLI + `GEMINI_API_KEY` (or `pass google/gemini-api-key`) |
 | **Grok (xAI)** | SuperGrok / Unified Billing credit %, `GrokBuild` vs `Cursor` breakdown, and weekly reset | `~/.grok/auth.json` (`GROK_HOME` supported) |
+| **Anthropic (Claude)** | 5-hour session, weekly, model-scoped weekly, and extra-usage/spend limits + API key health | `~/.claude/.credentials.json` (`CLAUDE_CONFIG_DIR` supported) + optional `ANTHROPIC_API_KEY` / `pass anthropic/api-key` / `claude/api-key` |
 
 ## Quick Start
 
@@ -46,8 +47,9 @@ Every key lookup checks environment variables first and falls back to `pass` (`p
 | Tencent | `TENCENT_SECRET_ID`, `TENCENT_SECRET_KEY` | `tencent/secret-id`, `tencent/secret-key` |
 | Alibaba (optional key check) | `ALIBABA_API_KEY` | `alibaba-cloud/api-key` |
 | Google Gemini API (optional check) | `GEMINI_API_KEY` | `google/gemini-api-key` |
+| Anthropic API (optional check) | `ANTHROPIC_API_KEY` | `anthropic/api-key` or `claude/api-key` |
 
-Google Antigravity uses the `agy` CLI session directly, and Grok reads `~/.grok/auth.json`.
+Google Antigravity uses the `agy` CLI session directly, Grok reads `~/.grok/auth.json`, and Anthropic Claude OAuth reads `~/.claude/.credentials.json`.
 
 ## CodexBar Integration (Tencent TokenHub Plugin)
 
