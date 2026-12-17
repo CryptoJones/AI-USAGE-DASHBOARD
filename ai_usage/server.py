@@ -161,7 +161,7 @@ def _to_codexbar_snapshot(provider: dict[str, Any]) -> dict[str, Any]:
     return snapshot
 
 
-def run_server(host: str = "127.0.0.1", port: int = 8788) -> None:
+def run_server(host: str = "0.0.0.0", port: int = 2828) -> None:
     server = http.server.ThreadingHTTPServer((host, port), DashboardHandler)
     print(f"AI Usage Dashboard listening on http://{host}:{port}", flush=True)
     try:
