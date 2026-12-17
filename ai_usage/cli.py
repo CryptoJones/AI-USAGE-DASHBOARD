@@ -184,8 +184,8 @@ def main(argv: list[str] | None = None) -> int:
     p_status.add_argument("--watch", type=int, nargs="?", const=60, default=0, help="Refresh every N seconds")
 
     p_serve = sub.add_parser("serve", help="Run the web dashboard HTTP server")
-    p_serve.add_argument("--host", default="127.0.0.1")
-    p_serve.add_argument("--port", type=int, default=8788)
+    p_serve.add_argument("--host", default="0.0.0.0")
+    p_serve.add_argument("--port", type=int, default=2828)
 
     p_login = sub.add_parser("login", help="Authenticate a provider (alibaba)")
     p_login.add_argument("provider", choices=["alibaba"])
@@ -195,7 +195,7 @@ def main(argv: list[str] | None = None) -> int:
     p_logout.add_argument("provider", choices=["alibaba"])
 
     p_open = sub.add_parser("open", help="Open the local web dashboard in your browser")
-    p_open.add_argument("--url", default="http://127.0.0.1:8788")
+    p_open.add_argument("--url", default="http://127.0.0.1:2828")
 
     # Allow top-level --json / --watch shorthand
     parser.add_argument("--json", action="store_true", help="Emit JSON output")

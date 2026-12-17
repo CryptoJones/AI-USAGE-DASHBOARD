@@ -26,7 +26,7 @@ ai-usage
 ai-usage --json
 ai-usage --watch 60
 
-# Start the web dashboard (http://127.0.0.1:8788)
+# Start the web dashboard (listens on 0.0.0.0:2828; open http://127.0.0.1:2828)
 ai-usage serve
 ```
 
@@ -55,26 +55,26 @@ Google Antigravity uses the `agy` CLI session directly, Grok reads `~/.grok/auth
 
 [`steipete/CodexBar`](https://github.com/steipete/CodexBar) already includes built-in providers for Alibaba Token Plan, Antigravity, Gemini, and Grok, **but does not ship Tencent TokenHub** (and CodexBar's plugin sandbox forbids subprocesses and dynamic TC3-HMAC-SHA256 signing).
 
-With `ai-usage serve` running on `http://127.0.0.1:8788`, you can bridge Tencent TokenHub directly into CodexBar:
+With `ai-usage serve` listening on `0.0.0.0:2828`, you can bridge Tencent TokenHub directly into CodexBar:
 
 ```sh
 mkdir -p ~/.config/codexbar/providers
 cp contrib/codexbar/tencent-tokenhub.js ~/.config/codexbar/providers/
 ```
 
-Set `BASE_URL` in CodexBar plugin settings to `http://127.0.0.1:8788` (defaults to `127.0.0.1:8788`), approve the loopback endpoint in CodexBar, and Tencent TokenHub appears alongside your other CodexBar providers via `/api/codexbar/tencent`.
+Set `BASE_URL` in CodexBar plugin settings to `http://127.0.0.1:2828` (defaults to `127.0.0.1:2828`), approve the loopback endpoint in CodexBar, and Tencent TokenHub appears alongside your other CodexBar providers via `/api/codexbar/tencent`.
 
 ## Systemd User Service (Linux)
 
 ```ini
 [Unit]
-Description=AI Usage & Resets Dashboard on http://127.0.0.1:8788
+Description=AI Usage & Resets Dashboard on http://0.0.0.0:2828
 After=network-online.target
 
 [Service]
 Type=simple
 WorkingDirectory=/path/to/AI-USAGE-DASHBOARD
-ExecStart=/usr/bin/python3 -m ai_usage.cli serve --host 127.0.0.1 --port 8788
+ExecStart=/usr/bin/python3 -m ai_usage.cli serve --host 0.0.0.0 --port 2828
 Restart=on-failure
 RestartSec=5
 
