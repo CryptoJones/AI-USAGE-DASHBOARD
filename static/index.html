@@ -590,10 +590,20 @@
             .map((w) => w.resets_at)
             .filter(Boolean)
             .sort()[0];
+          const extraWin = (p.windows || []).find((w) => w && w.id === "alibaba-extra-credits");
+          const extraLeft = extraWin && extraWin.total_amount != null
+            ? Math.max(0, Number(extraWin.total_amount) - Number(extraWin.used_amount || 0))
+            : 0;
           if (pctWindows.length > 0) {
             maxUsed = Math.max(...pctWindows.map((w) => Number(w.used_percent)));
-            const rem = Math.max(0, 100 - maxUsed);
-            summaryVal = `${rem.toFixed(0)}% left` + (soonest ? ` · ${fmtCountdown(soonest)}` : "");
+            if (extraLeft > 0 && maxUsed >= 100) {
+              maxUsed = extraWin.used_percent != null ? Number(extraWin.used_percent) : 0;
+              summaryVal = `${fmtNumber(extraLeft)} extra credits`;
+            } else {
+              const rem = Math.max(0, 100 - maxUsed);
+              const extraBit = extraLeft > 0 ? ` · ${fmtNumber(extraLeft)} extra` : "";
+              summaryVal = `${rem.toFixed(0)}% left` + extraBit + (soonest && extraLeft <= 0 ? ` · ${fmtCountdown(soonest)}` : "");
+            }
           } else if (soonest) {
             summaryVal = `Resets ${fmtCountdown(soonest)}`;
           }
@@ -623,8 +633,9 @@
           ? `${fmtNumber(w.used_amount)} ${escapeHtml(w.unit || "")} spent`
           : "");
       const resetTimeStr = fmtLocalTime(w.resets_at);
+      const whenWord = w.id === "alibaba-extra-credits" ? "Expires" : "Resets";
       const resetCell = w.resets_at
-        ? `Resets in <span class="reset-countdown" data-reset="${escapeHtml(w.resets_at)}">${fmtCountdown(w.resets_at)}</span>${resetTimeStr ? ` (${escapeHtml(resetTimeStr)})` : ""}`
+        ? `${whenWord} in <span class="reset-countdown" data-reset="${escapeHtml(w.resets_at)}">${fmtCountdown(w.resets_at)}</span>${resetTimeStr ? ` (${escapeHtml(resetTimeStr)})` : ""}`
         : "No reset timestamp";
       const tag = cycleTag(w.window_seconds);
       const tagHtml = tag ? `<span class="cycle-tag">${tag}</span>` : "";

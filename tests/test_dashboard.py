@@ -14,6 +14,7 @@ from http.server import ThreadingHTTPServer
 from unittest.mock import patch
 
 from ai_usage.providers.alibaba import (
+    parse_addon_summary,
     build_authorization_url,
     create_pkce_pair,
     parse_coding_plan_windows,
@@ -237,6 +238,30 @@ class AlibabaTests(unittest.TestCase):
         self.assertEqual(inst, "Pro")
         self.assertEqual(len(cp), 1)
         self.assertEqual(cp[0].used_percent, 10.0)
+
+    def test_parse_addon_summary(self) -> None:
+        win = parse_addon_summary(
+            {
+                "remainingCredits": 40000.0,
+                "activeCount": 2,
+                "totalCredits": 40000.0,
+                "nearestExpireTime": 1800115200000,
+            }
+        )
+        self.assertIsNotNone(win)
+        assert win is not None
+        self.assertEqual(win.id, "alibaba-extra-credits")
+        self.assertEqual(win.label, "Extra Credits")
+        self.assertEqual(win.used_amount, 0.0)
+        self.assertEqual(win.total_amount, 40000.0)
+        self.assertEqual(win.used_percent, 0.0)
+        self.assertEqual(win.remaining_percent, 100.0)
+        self.assertEqual(win.resets_at, parse_timestamp_utc(1800115200000))
+        self.assertIn("2 usage packs", win.note or "")
+        self.assertIsNone(parse_addon_summary({}))
+        self.assertIsNone(
+            parse_addon_summary({"remainingCredits": 0, "totalCredits": 0, "activeCount": 0})
+        )
 
 
 class AnthropicTests(unittest.TestCase):
