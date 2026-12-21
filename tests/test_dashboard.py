@@ -16,6 +16,7 @@ from unittest.mock import patch
 from ai_usage.providers.openrouter import (
     parse_credits,
     parse_key_info,
+    parse_keys_list,
 )
 
 from ai_usage.providers.alibaba import (
@@ -312,6 +313,32 @@ class OpenRouterTests(unittest.TestCase):
         self.assertIsNone(win)
         self.assertIn("Key Type", {d.label for d in details})
         self.assertEqual([d.value for d in details if d.label == "Key Type"], ["Management key"])
+
+
+    def test_parse_keys_list(self) -> None:
+        wins = parse_keys_list(
+            {
+                "data": [
+                    {"name": "opencode", "usage": 10.003, "limit": 10, "limit_reset": None, "disabled": False},
+                    {"name": "cerebex", "usage": 17.17, "limit": 5, "disabled": False},
+                    {"name": "tempkey", "usage": 4.6, "limit": 25, "disabled": True},
+                    {"name": "unlimited", "usage": 1.25, "limit": None, "disabled": False},
+                ]
+            }
+        )
+        self.assertEqual(len(wins), 4)
+        # sorted by utilization desc; opencode and cerebex both clamp to 100 (tie keeps input order)
+        self.assertEqual([w.id for w in wins[:2]], ["openrouter-key-opencode", "openrouter-key-cerebex"])
+        self.assertEqual(wins[1].used_percent, 100.0)
+        self.assertIn("OVER LIMIT", wins[1].note or "")
+        self.assertIn("OVER LIMIT", wins[0].note or "")  # 10.003 > 10
+        by_id = {w.id: w for w in wins}
+        self.assertIn("[disabled]", by_id["openrouter-key-tempkey"].note or "")
+        self.assertIsNone(by_id["openrouter-key-unlimited"].total_amount)
+        self.assertIsNone(by_id["openrouter-key-unlimited"].used_percent)
+        self.assertEqual(by_id["openrouter-key-unlimited"].used_amount, 1.25)
+        self.assertEqual(parse_keys_list({}), [])
+        self.assertEqual(parse_keys_list({"data": "nope"}), [])
 
 
 class AnthropicTests(unittest.TestCase):
