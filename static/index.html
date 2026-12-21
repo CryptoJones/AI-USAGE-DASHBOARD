@@ -214,6 +214,29 @@
       font-size: 1.08rem;
       font-weight: 700;
     }
+    .provider-title-row {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .console-link {
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      font-weight: 700;
+      color: var(--info);
+      text-decoration: none;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 2px 8px;
+      background: rgba(56, 189, 248, 0.1);
+      white-space: nowrap;
+    }
+    .console-link:hover {
+      border-color: var(--info);
+      color: #bfe9ff;
+      background: rgba(56, 189, 248, 0.18);
+    }
     .provider-meta {
       margin-top: 4px;
       font-size: 0.8rem;
@@ -432,6 +455,14 @@
 
   <script>
     const ORDER_STORAGE_KEY = "ai-usage-provider-order";
+    // Per-provider management console links (opened from each panel header).
+    const PROVIDER_CONSOLE_URLS = {
+      anthropic: "https://claude.ai/settings/usage",
+      alibaba: "https://modelstudio.console.alibabacloud.com",
+      google: "https://aistudio.google.com",
+      grok: "https://accounts.x.ai",
+      tencent: "https://console.tencentcloud.com",
+    };
     const state = {
       data: null,
       refreshTimer: null,
@@ -684,12 +715,19 @@
               </button>
             `).join("")}</div>`
           : "";
+        const consoleUrl = PROVIDER_CONSOLE_URLS[p.id];
+        const consoleLinkHtml = consoleUrl
+          ? `<a class="console-link" href="${escapeHtml(consoleUrl)}" target="_blank" rel="noopener noreferrer" title="Open ${escapeHtml(p.name)} console">&#8599; Console</a>`
+          : "";
 
         return `
           <article class="card ${escapeHtml(p.id)}${isMovingSource ? " moving-source" : ""}${isMovingTarget ? " moving-target" : ""}" data-provider-id="${escapeHtml(p.id)}" draggable="true">
             <div class="card-head">
               <div>
-                <h2 class="provider-title">${escapeHtml(p.name)}</h2>
+                <div class="provider-title-row">
+                  <h2 class="provider-title">${escapeHtml(p.name)}</h2>
+                  ${consoleLinkHtml}
+                </div>
                 <div class="provider-meta">${metaParts.join(" · ") || "&nbsp;"}</div>
               </div>
               <div class="card-head-right">
