@@ -13,6 +13,11 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 from unittest.mock import patch
 
+from ai_usage.providers.openrouter import (
+    parse_credits,
+    parse_key_info,
+)
+
 from ai_usage.providers.alibaba import (
     parse_addon_summary,
     build_authorization_url,
@@ -262,6 +267,51 @@ class AlibabaTests(unittest.TestCase):
         self.assertIsNone(
             parse_addon_summary({"remainingCredits": 0, "totalCredits": 0, "activeCount": 0})
         )
+
+
+class OpenRouterTests(unittest.TestCase):
+    def test_parse_credits(self) -> None:
+        win = parse_credits({"data": {"total_credits": 294, "total_usage": 290.252934235}})
+        self.assertIsNotNone(win)
+        assert win is not None
+        self.assertEqual(win.id, "openrouter-credits")
+        self.assertEqual(win.total_amount, 294.0)
+        self.assertEqual(win.used_amount, 290.25)
+        self.assertEqual(win.used_percent, 98.73)
+        self.assertEqual(win.unit, "USD")
+        self.assertIsNone(win.resets_at)
+        self.assertIsNone(parse_credits({}))
+        self.assertIsNone(parse_credits({"data": {"total_credits": 0, "total_usage": 0}}))
+        self.assertIsNone(parse_credits({"error": {"code": 403}}))
+
+    def test_parse_key_info_with_limit(self) -> None:
+        win, details = parse_key_info(
+            {
+                "data": {
+                    "label": "sk-or-v1-abc...def",
+                    "limit": 10,
+                    "usage": 10.003,
+                    "is_free_tier": False,
+                }
+            }
+        )
+        self.assertIsNotNone(win)
+        assert win is not None
+        self.assertEqual(win.id, "openrouter-key-limit")
+        self.assertEqual(win.total_amount, 10.0)
+        self.assertEqual(win.used_amount, 10.0)
+        self.assertEqual(win.used_percent, 100.0)
+        labels = {d.label for d in details}
+        self.assertIn("Key", labels)
+        self.assertIn("Key Spend", labels)
+
+    def test_parse_key_info_management_key(self) -> None:
+        win, details = parse_key_info(
+            {"data": {"label": "mgmt", "is_management_key": True, "limit": None, "usage": 0}}
+        )
+        self.assertIsNone(win)
+        self.assertIn("Key Type", {d.label for d in details})
+        self.assertEqual([d.value for d in details if d.label == "Key Type"], ["Management key"])
 
 
 class AnthropicTests(unittest.TestCase):
