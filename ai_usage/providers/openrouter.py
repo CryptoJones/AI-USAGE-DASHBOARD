@@ -1,10 +1,11 @@
-"""OpenRouter provider: account credit balance + per-key budget limits.
+"""OpenRouter provider: account credits + per-API-key spend listings.
 
 Uses the OpenRouter API with a key from $OPENROUTER_API_KEY or the
 `openrouter/management-key` pass entry (falling back to
 `openrouter/opencode`). A management key unlocks `/api/v1/credits`
-(account-wide balance); plain inference keys only expose `/api/v1/auth/key`
-(per-key usage, limit, and budgets).
+(account-wide balance) and `/api/v1/keys` (one spend window per API key,
+sorted by utilization); plain inference keys only expose
+`/api/v1/auth/key` (their own usage, limit, and budgets).
 """
 
 from __future__ import annotations
@@ -111,6 +112,64 @@ def parse_key_info(payload: dict[str, Any]) -> tuple[QuotaWindow | None, list[De
     return window, details
 
 
+def parse_keys_list(payload: dict[str, Any]) -> list[QuotaWindow]:
+    """Parse /api/v1/keys (management key): one spend window per API key.
+
+    Over-limit keys clamp to 100% used; the note carries the real figure.
+    """
+    if not isinstance(payload, dict):
+        return []
+    data = payload.get("data")
+    if not isinstance(data, list):
+        return []
+    windows: list[QuotaWindow] = []
+    for k in data:
+        if not isinstance(k, dict):
+            continue
+        name = str(k.get("name") or k.get("label") or "key")
+        limit = k.get("limit")
+        usage = k.get("usage")
+        if isinstance(usage, bool) or not isinstance(usage, (int, float)):
+            usage = 0.0
+        disabled = bool(k.get("disabled"))
+        if isinstance(limit, (int, float)) and not isinstance(limit, bool) and limit > 0:
+            used_pct = clamp_percent((float(usage) / float(limit)) * 100.0)
+            over = float(usage) > float(limit)
+            note = f"${float(usage):.2f} of ${float(limit):.2f} limit"
+            if over:
+                note += " (OVER LIMIT)"
+            if disabled:
+                note += " [disabled]"
+            windows.append(
+                QuotaWindow(
+                    id=f"openrouter-key-{name}"[:64],
+                    label=name,
+                    used_percent=used_pct,
+                    remaining_percent=clamp_percent(100.0 - used_pct),
+                    used_amount=round(float(usage), 2),
+                    total_amount=round(float(limit), 2),
+                    unit="USD",
+                    resets_at=parse_timestamp_utc(k.get("limit_reset")) or None,
+                    note=note,
+                )
+            )
+        else:
+            windows.append(
+                QuotaWindow(
+                    id=f"openrouter-key-{name}"[:64],
+                    label=name,
+                    used_percent=None,
+                    remaining_percent=None,
+                    used_amount=round(float(usage), 2),
+                    total_amount=None,
+                    unit="USD",
+                    note=("No spend limit" + (" [disabled]" if disabled else "")),
+                )
+            )
+    windows.sort(key=lambda w: -(w.used_percent or 0.0))
+    return windows
+
+
 def fetch_openrouter_usage() -> ProviderStatus:
     api_key = get_api_key()
     if not api_key:
@@ -145,11 +204,24 @@ def fetch_openrouter_usage() -> ProviderStatus:
         errors.append(f"credits: {exc}")
 
     try:
+        code, body = http_json(f"{OPENROUTER_BASE}/keys", headers=headers)
+        if code == 200:
+            key_windows = parse_keys_list(body)
+            if key_windows:
+                windows.extend(key_windows)
+                details.append(
+                    DetailItem(label="API Keys", value=f"{len(key_windows)} listed (management key)")
+                )
+        # 404/403 here just means the key in use is not a management key.
+    except Exception as exc:
+        errors.append(f"keys: {exc}")
+
+    try:
         code, body = http_json(f"{OPENROUTER_BASE}/auth/key", headers=headers)
         if code == 200:
             key_win, key_details = parse_key_info(body)
             details.extend(key_details)
-            if key_win is not None:
+            if key_win is not None and not any(w.id.startswith("openrouter-key-") for w in windows):
                 windows.append(key_win)
         else:
             errors.append(f"key HTTP {code}")
