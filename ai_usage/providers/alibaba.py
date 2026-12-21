@@ -45,6 +45,7 @@ INTL_REGION = "ap-southeast-1"
 INTL_SITE = "international"
 
 TOKEN_PLAN_USAGE_API = "zeldaHttp.apikeyMgr./tokenplan/personal/api/v2/usage"
+TOKEN_PLAN_ADDON_SUMMARY_API = "zeldaHttp.apikeyMgr./tokenplan/personal/api/v2/addon/summary"
 CODING_PLAN_USAGE_API = "zeldaEasy.broadscope-bailian.codingPlan.queryCodingPlanInstanceInfoV2"
 LOGIN_INFO_API = "zeldaEasy.cornerstone-portal.cs-console.loginInfo"
 
@@ -433,6 +434,50 @@ def parse_token_plan_windows(payload: dict[str, Any]) -> list[QuotaWindow]:
     return windows
 
 
+def parse_addon_summary(payload: dict[str, Any]) -> QuotaWindow | None:
+    """Parse purchased usage-pack credits. These sit outside the monthly plan quota."""
+    if not isinstance(payload, dict):
+        return None
+    remaining = payload.get("remainingCredits")
+    total = payload.get("totalCredits")
+    active = payload.get("activeCount")
+    if isinstance(remaining, bool) or not isinstance(remaining, (int, float)):
+        return None
+    if isinstance(total, bool) or not isinstance(total, (int, float)) or total <= 0:
+        return None
+    if isinstance(active, bool):
+        active = None
+    if isinstance(active, (int, float)) and active <= 0 and remaining <= 0:
+        return None
+    used = max(0.0, float(total) - float(remaining))
+    used_pct = clamp_percent((used / float(total)) * 100.0)
+    packs = int(active) if isinstance(active, (int, float)) else None
+    if packs and packs > 0:
+        noun = "pack" if packs == 1 else "packs"
+        note = f"{packs} usage {noun}. Unused credits expire and do not refill."
+    else:
+        note = "Purchased usage packs. Unused credits expire and do not refill."
+    return QuotaWindow(
+        id="alibaba-extra-credits",
+        label="Extra Credits",
+        used_percent=used_pct,
+        remaining_percent=clamp_percent(100.0 - used_pct),
+        used_amount=round(used, 2),
+        total_amount=round(float(total), 2),
+        unit="credits",
+        resets_at=parse_timestamp_utc(payload.get("nearestExpireTime")),
+        note=note,
+    )
+
+
+def _fetch_addon_window(store: dict[str, Any]) -> QuotaWindow | None:
+    try:
+        raw = _query_with_auto_refresh(TOKEN_PLAN_ADDON_SUMMARY_API, {}, store)
+        return parse_addon_summary(_unwrap_console_response(raw))
+    except Exception:
+        return None
+
+
 def parse_coding_plan_windows(payload: dict[str, Any]) -> tuple[list[QuotaWindow], str | None]:
     instances = payload.get("codingPlanInstanceInfos")
     if not isinstance(instances, list):
@@ -777,6 +822,10 @@ def fetch_alibaba_usage() -> ProviderStatus:
             if cp_windows:
                 windows = cp_windows
                 plan_name = f"Coding Plan ({inst_type})" if inst_type else "Coding Plan (ap-southeast-1)"
+
+        addon_window = _fetch_addon_window(store)
+        if addon_window is not None:
+            windows.append(addon_window)
 
         details = [api_detail]
         if not windows:

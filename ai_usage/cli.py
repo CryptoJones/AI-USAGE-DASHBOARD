@@ -85,7 +85,8 @@ def render_table(payload: dict[str, Any]) -> str:
                 amt = f"  [{w['used_amount']:g} {w.get('unit', '')} spent]".replace("  [", " [")
             reset_str = ""
             if w.get("resets_at"):
-                reset_str = f"  resets in {_c('1', format_countdown(w['resets_at']))} ({_fmt_local(w['resets_at'])})"
+                when = "expires in" if w.get("id") == "alibaba-extra-credits" else "resets in"
+                reset_str = f"  {when} {_c('1', format_countdown(w['resets_at']))} ({_fmt_local(w['resets_at'])})"
             lines.append(f"  {w['label']:<28} {_bar(used)} {pct_str}{amt}")
             if reset_str:
                 lines.append(f"  {'':<28}{reset_str}")

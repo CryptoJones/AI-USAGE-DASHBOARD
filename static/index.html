@@ -214,6 +214,29 @@
       font-size: 1.08rem;
       font-weight: 700;
     }
+    .provider-title-row {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .console-link {
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      font-weight: 700;
+      color: var(--info);
+      text-decoration: none;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 2px 8px;
+      background: rgba(56, 189, 248, 0.1);
+      white-space: nowrap;
+    }
+    .console-link:hover {
+      border-color: var(--info);
+      color: #bfe9ff;
+      background: rgba(56, 189, 248, 0.18);
+    }
     .provider-meta {
       margin-top: 4px;
       font-size: 0.8rem;
@@ -432,6 +455,14 @@
 
   <script>
     const ORDER_STORAGE_KEY = "ai-usage-provider-order";
+    // Per-provider management console links (opened from each panel header).
+    const PROVIDER_CONSOLE_URLS = {
+      anthropic: "https://claude.ai/settings/usage",
+      alibaba: "https://modelstudio.console.alibabacloud.com",
+      google: "https://aistudio.google.com",
+      grok: "https://accounts.x.ai",
+      tencent: "https://console.tencentcloud.com",
+    };
     const state = {
       data: null,
       refreshTimer: null,
@@ -590,10 +621,20 @@
             .map((w) => w.resets_at)
             .filter(Boolean)
             .sort()[0];
+          const extraWin = (p.windows || []).find((w) => w && w.id === "alibaba-extra-credits");
+          const extraLeft = extraWin && extraWin.total_amount != null
+            ? Math.max(0, Number(extraWin.total_amount) - Number(extraWin.used_amount || 0))
+            : 0;
           if (pctWindows.length > 0) {
             maxUsed = Math.max(...pctWindows.map((w) => Number(w.used_percent)));
-            const rem = Math.max(0, 100 - maxUsed);
-            summaryVal = `${rem.toFixed(0)}% left` + (soonest ? ` · ${fmtCountdown(soonest)}` : "");
+            if (extraLeft > 0 && maxUsed >= 100) {
+              maxUsed = extraWin.used_percent != null ? Number(extraWin.used_percent) : 0;
+              summaryVal = `${fmtNumber(extraLeft)} extra credits`;
+            } else {
+              const rem = Math.max(0, 100 - maxUsed);
+              const extraBit = extraLeft > 0 ? ` · ${fmtNumber(extraLeft)} extra` : "";
+              summaryVal = `${rem.toFixed(0)}% left` + extraBit + (soonest && extraLeft <= 0 ? ` · ${fmtCountdown(soonest)}` : "");
+            }
           } else if (soonest) {
             summaryVal = `Resets ${fmtCountdown(soonest)}`;
           }
@@ -623,8 +664,9 @@
           ? `${fmtNumber(w.used_amount)} ${escapeHtml(w.unit || "")} spent`
           : "");
       const resetTimeStr = fmtLocalTime(w.resets_at);
+      const whenWord = w.id === "alibaba-extra-credits" ? "Expires" : "Resets";
       const resetCell = w.resets_at
-        ? `Resets in <span class="reset-countdown" data-reset="${escapeHtml(w.resets_at)}">${fmtCountdown(w.resets_at)}</span>${resetTimeStr ? ` (${escapeHtml(resetTimeStr)})` : ""}`
+        ? `${whenWord} in <span class="reset-countdown" data-reset="${escapeHtml(w.resets_at)}">${fmtCountdown(w.resets_at)}</span>${resetTimeStr ? ` (${escapeHtml(resetTimeStr)})` : ""}`
         : "No reset timestamp";
       const tag = cycleTag(w.window_seconds);
       const tagHtml = tag ? `<span class="cycle-tag">${tag}</span>` : "";
@@ -673,12 +715,19 @@
               </button>
             `).join("")}</div>`
           : "";
+        const consoleUrl = PROVIDER_CONSOLE_URLS[p.id];
+        const consoleLinkHtml = consoleUrl
+          ? `<a class="console-link" href="${escapeHtml(consoleUrl)}" target="_blank" rel="noopener noreferrer" title="Open ${escapeHtml(p.name)} console">&#8599; Console</a>`
+          : "";
 
         return `
           <article class="card ${escapeHtml(p.id)}${isMovingSource ? " moving-source" : ""}${isMovingTarget ? " moving-target" : ""}" data-provider-id="${escapeHtml(p.id)}" draggable="true">
             <div class="card-head">
               <div>
-                <h2 class="provider-title">${escapeHtml(p.name)}</h2>
+                <div class="provider-title-row">
+                  <h2 class="provider-title">${escapeHtml(p.name)}</h2>
+                  ${consoleLinkHtml}
+                </div>
                 <div class="provider-meta">${metaParts.join(" · ") || "&nbsp;"}</div>
               </div>
               <div class="card-head-right">
